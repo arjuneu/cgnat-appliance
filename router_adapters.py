@@ -19,6 +19,35 @@ import paramiko
 
 logger = logging.getLogger("router_adapters")
 
+
+def _validate_addr(addr: str) -> str:
+    s = (addr or "").strip()
+    if not s:
+        raise ValueError("Empty address")
+    if "/" in s:
+        return str(ipaddress.ip_network(s, strict=False))
+    return str(ipaddress.ip_address(s))
+
+def _validate_list_name(name: str) -> str:
+    s = (name or "").strip()
+    if not s or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", s):
+        raise ValueError(f"Invalid address-list name: {name!r}")
+    return s
+
+def _validate_timeout(tout: Optional[str]) -> str:
+    if not tout:
+        return ""
+    s = tout.strip()
+    if not s or s.lower() == "permanent":
+        return ""
+    if not re.fullmatch(r"(?:[0-9]+[wdhmsWDHMS])+|[0-9]{1,2}:[0-9]{2}:[0-9]{2}", s):
+        raise ValueError(f"Invalid timeout format: {tout!r}")
+    return s
+
+def _safe_comment(cmt: str) -> str:
+    bad = chr(34) + chr(39) + "`$[];" + chr(13) + chr(10)
+    return "".join(ch for ch in str(cmt or "NAT-AI-Auto") if ch not in bad)[:120]
+
 class BaseRouterAdapter(ABC):
     def __init__(self, router_id: str, name: str, ip: str, port: int = 22, 
                  user: str = "natlog", password: str = "", address_list: str = "scanner", 
@@ -81,13 +110,7 @@ class MikrotikAdapter(BaseRouterAdapter):
             ssh.close()
             return out, err
         except Exception as pe:
-            try:
-                escaped = cmd_str.replace("'", "'\\''")
-                full_cmd = f"sshpass -p '{self.password}' ssh -p {self.port} -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null {self.user}@{self.ip} '{escaped}'"
-                proc = subprocess.run(full_cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
-                return proc.stdout, proc.stderr
-            except Exception as se:
-                return "", f"MikroTik SSH Error ({self.ip}): {pe} / {se}"
+            return "", f"MikroTik SSH Error ({self.ip}): {pe}"
 
     def test_connection(self) -> Tuple[bool, str, Dict[str, Any]]:
         out, err = self.exec_cmd(":put [/system identity get name]; :put [/system resource get version]")
@@ -99,7 +122,7 @@ class MikrotikAdapter(BaseRouterAdapter):
         return False, f"Connection failed: {err or 'No response'}", {"vendor": "mikrotik"}
 
     def get_address_list(self, list_name: Optional[str] = None) -> List[Dict[str, Any]]:
-        target_list = list_name or self.address_list
+        target_list = _validate_list_name(list_name or self.address_list)
         cmd = f"/ip firewall address-list print detail without-paging where list={target_list}"
         out, err = self.exec_cmd(cmd)
         if not out:
@@ -138,9 +161,11 @@ class MikrotikAdapter(BaseRouterAdapter):
         return entries
 
     def add_entry(self, address: str, comment: str = "NAT-AI-Auto", list_name: Optional[str] = None, timeout: Optional[str] = None) -> Tuple[bool, str]:
-        target_list = list_name or self.address_list
-        safe_comment = comment.replace('"', '\\"').replace("'", "")
-        timeout_clause = f" timeout={timeout.strip()}" if timeout and timeout.strip() and timeout.strip().lower() != "permanent" else ""
+        target_list = _validate_list_name(list_name or self.address_list)
+        address = _validate_addr(address)
+        safe_comment = _safe_comment(comment)
+        valid_tout = _validate_timeout(timeout)
+        timeout_clause = f" timeout={valid_tout}" if valid_tout else ""
         cmd = f"/ip firewall address-list add list={target_list} address={address}{timeout_clause} comment=\"{safe_comment}\""
         out, err = self.exec_cmd(cmd)
         if "failure" in err.lower() or "already exists" in err.lower():
@@ -151,13 +176,13 @@ class MikrotikAdapter(BaseRouterAdapter):
     def add_entries_batch(self, entries: List[Dict[str, str]], list_name: Optional[str] = None) -> Tuple[int, List[str]]:
         if not entries:
             return 0, []
-        target_list = list_name or self.address_list
+        target_list = _validate_list_name(list_name or self.address_list)
         commands = []
         for e in entries:
-            addr = e.get("address")
-            cmt = e.get("comment", "NAT-AI-Auto").replace('"', '\\"').replace("'", "")
-            tout = e.get("timeout")
-            t_clause = f" timeout={tout.strip()}" if tout and tout.strip() and tout.strip().lower() != "permanent" else ""
+            addr = _validate_addr(e.get("address", ""))
+            cmt = _safe_comment(e.get("comment", "NAT-AI-Auto"))
+            valid_tout = _validate_timeout(e.get("timeout"))
+            t_clause = f" timeout={valid_tout}" if valid_tout else ""
             commands.append(f"/ip firewall address-list add list={target_list} address={addr}{t_clause} comment=\"{cmt}\"")
         
         batch_script = " ; ".join(commands)
@@ -166,7 +191,8 @@ class MikrotikAdapter(BaseRouterAdapter):
         return added_count, [f"Pushed {added_count} threat rules to {self.name} (list: {target_list})"]
 
     def remove_entry(self, address: str, list_name: Optional[str] = None) -> Tuple[bool, str]:
-        target_list = list_name or self.address_list
+        target_list = _validate_list_name(list_name or self.address_list)
+        address = _validate_addr(address)
         cmd = f"/ip firewall address-list remove [find list={target_list} address={address}]"
         out, err = self.exec_cmd(cmd)
         if err:
@@ -176,7 +202,7 @@ class MikrotikAdapter(BaseRouterAdapter):
     def prune_redundant_entries(self, active_subnets: List[str], list_name: Optional[str] = None) -> Tuple[int, List[str]]:
         if not active_subnets:
             return 0, []
-        target_list = list_name or self.address_list
+        target_list = _validate_list_name(list_name or self.address_list)
         
         sub_nets = []
         for s in active_subnets:
@@ -266,7 +292,7 @@ class JuniperAdapter(BaseRouterAdapter):
         return False, f"Juniper connection failed: {err or out or 'No Junos signature detected'}", {"vendor": "juniper"}
 
     def get_address_list(self, list_name: Optional[str] = None) -> List[Dict[str, Any]]:
-        target_list = list_name or self.address_list
+        target_list = _validate_list_name(list_name or self.address_list)
         cmd = f"show configuration policy-options prefix-list {target_list} | display set"
         out, err = self.exec_cli_commands([cmd])
         if not out:
@@ -291,8 +317,9 @@ class JuniperAdapter(BaseRouterAdapter):
         return entries
 
     def add_entry(self, address: str, comment: str = "NAT-AI-Threat", list_name: Optional[str] = None, timeout: Optional[str] = None) -> Tuple[bool, str]:
-        target_list = list_name or self.address_list
-        formatted_addr = address if "/" in address else f"{address}/32"
+        target_list = _validate_list_name(list_name or self.address_list)
+        validated = _validate_addr(address)
+        formatted_addr = validated if "/" in validated else f"{validated}/32"
         safe_comment = comment.replace('"', '').replace("'", "")[:40]
         commands = [
             "configure",
@@ -307,7 +334,7 @@ class JuniperAdapter(BaseRouterAdapter):
     def add_entries_batch(self, entries: List[Dict[str, str]], list_name: Optional[str] = None) -> Tuple[int, List[str]]:
         if not entries:
             return 0, []
-        target_list = list_name or self.address_list
+        target_list = _validate_list_name(list_name or self.address_list)
         commands = ["configure"]
         for e in entries:
             addr = e.get("address", "")
@@ -321,8 +348,9 @@ class JuniperAdapter(BaseRouterAdapter):
         return 0, [f"Failed to commit batch to Juniper {self.name}: {out[:200]}"]
 
     def remove_entry(self, address: str, list_name: Optional[str] = None) -> Tuple[bool, str]:
-        target_list = list_name or self.address_list
-        formatted_addr = address if "/" in address else f"{address}/32"
+        target_list = _validate_list_name(list_name or self.address_list)
+        validated = _validate_addr(address)
+        formatted_addr = validated if "/" in validated else f"{validated}/32"
         commands = [
             "configure",
             f"delete policy-options prefix-list {target_list} {formatted_addr}",
@@ -336,7 +364,7 @@ class JuniperAdapter(BaseRouterAdapter):
     def prune_redundant_entries(self, active_subnets: List[str], list_name: Optional[str] = None) -> Tuple[int, List[str]]:
         if not active_subnets:
             return 0, []
-        target_list = list_name or self.address_list
+        target_list = _validate_list_name(list_name or self.address_list)
 
         sub_nets = []
         for s in active_subnets:

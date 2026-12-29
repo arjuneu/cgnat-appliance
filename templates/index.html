@@ -62,7 +62,7 @@
 
 
 
-    <link rel="stylesheet" href="/static/css/style.css">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261028_142500">
 
 
 
@@ -77,6 +77,21 @@
       document.documentElement.setAttribute('data-theme', saved);
     })();
   </script>
+  <style>
+    .v6-seg { display:inline-flex; background:var(--code-bg); border:1px solid var(--border); border-radius:8px; padding:2px; gap:2px; }
+    .v6-seg button { padding:4px 12px; border-radius:6px; border:none; background:transparent; color:var(--text-muted); font-size:11.5px; font-weight:600; cursor:pointer; }
+    .v6-seg button.active { background:var(--accent); color:#fff; }
+    .v6-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:end; margin-bottom:12px; }
+    .v6-bar .fg { min-width:135px; flex:1; }
+    .v6-bar label { display:block; font-size:11px; color:var(--text-muted); margin-bottom:3px; font-weight:600; }
+    .v6-tbl { overflow-x:auto; }
+    .v6-tbl table { width:100%; border-collapse:collapse; font-size:12px; }
+    .v6-tbl th, .v6-tbl td { padding:7px 10px; text-align:left; border-bottom:1px solid var(--border); white-space:nowrap; }
+    .v6-tbl th { background:var(--table-header-bg); color:var(--text-muted); font-size:10.5px; text-transform:uppercase; }
+    .v6-mono { font-family:'JetBrains Mono', ui-monospace, monospace; }
+    .v6-click { cursor:pointer; color:var(--accent); }
+    .v6-click:hover { text-decoration:underline; }
+  </style>
 </head>
 
 
@@ -629,7 +644,7 @@
         <button onclick="closeAddAddressModal()" style="background: transparent; border: none; color: var(--text-dim); font-size: 20px; cursor: pointer; line-height: 1;">&times;</button>
       </div>
       <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 14px;">
-        Block an abusive IP address (e.g. <code>189.84.235.1</code>) or CIDR subnet (e.g. <code>189.84.235.0/24</code>) on a specific router or across the entire fleet.
+        Block an abusive single IP (e.g. <code>189.84.235.1/32</code>) or aggregated subnet (e.g. <code>189.84.235.0/24</code>) on a specific router or across the entire fleet. Enforcement defaults to <strong>/32</strong> to prevent collateral outages to legitimate camera streams and SaaS services.
       </p>
       
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
@@ -655,7 +670,7 @@
       <div style="display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 10px; margin-bottom: 10px;">
         <div class="form-group" style="margin-bottom: 0;">
           <label style="font-size: 11px;">Target IP / CIDR Prefix</label>
-          <input type="text" id="add-mt-address" class="form-control" placeholder="e.g. 189.84.235.0/24" />
+          <input type="text" id="add-mt-address" class="form-control" placeholder="e.g. 189.84.235.1/32 or 189.84.235.1" />
         </div>
         <div class="form-group" style="margin-bottom: 0;">
           <label style="font-size: 11px;">Duration / Timeout (TTL)</label>
@@ -679,6 +694,180 @@
       <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px;">
         <button class="btn-action secondary" onclick="closeAddAddressModal()">Cancel</button>
         <button class="btn-action primary" id="btn-submit-add-threat" onclick="submitAddAddress()">🛡️ Block Threat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Threat Whitelist Modal -->
+  <div id="modal-add-whitelist" class="modal-overlay" style="display: none;">
+    <div class="modal-box" style="width: 520px; max-width: 95vw;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <h2 style="margin: 0; font-size: 16px; color: var(--text-main);">🛡️ Add Whitelist / Bypass Prefix</h2>
+        <button onclick="closeAddWhitelistModal()" style="background: transparent; border: none; color: var(--text-dim); font-size: 20px; cursor: pointer; line-height: 1;">&times;</button>
+      </div>
+      <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 14px;">
+        Whitelisted IPs and CIDR prefixes are completely bypassed by Threat Shield (never flagged as threats, never evaluated by AI, and never blocked on routers).
+      </p>
+      
+      <div class="form-group" style="margin-bottom: 10px;">
+        <label style="font-size: 11px;">Target IP / CIDR Prefix <span style="color: var(--danger);">*</span></label>
+        <input type="text" id="add-wl-target" class="form-control" placeholder="e.g. 43.173.134.0/24 or 54.255.192.1" />
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+        <div class="form-group" style="margin-bottom: 0;">
+          <label style="font-size: 11px;">Category</label>
+          <select id="add-wl-category" class="form-control">
+            <option value="Camera & IoT">Camera &amp; IoT (EZVIZ, UniEase, Tapo)</option>
+            <option value="Cloud & CDN">Cloud &amp; CDN (AWS, Cloudflare, Akamai)</option>
+            <option value="Social Media">Social Media (Meta, TikTok, IMO)</option>
+            <option value="Domestic Peering">Domestic Peering / IX</option>
+            <option value="General">General Internet Service</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+          <label style="font-size: 11px;">Service / Device Name</label>
+          <input type="text" id="add-wl-description" class="form-control" placeholder="e.g. UniEase P2P Video Relay" />
+        </div>
+      </div>
+
+      <div id="add-wl-status" style="font-size: 12px; margin-bottom: 12px; padding: 8px 10px; border-radius: 6px; display: none;"></div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px;">
+        <button class="btn-action secondary" onclick="closeAddWhitelistModal()">Cancel</button>
+        <button class="btn-action primary" id="btn-submit-add-whitelist" onclick="submitAddWhitelist()">🛡️ Add to Whitelist</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Active Router Fleet Blocklist Modal -->
+  <div id="modal-view-blocklist" class="modal-overlay" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(10, 14, 23, 0.88); backdrop-filter: blur(8px); z-index: 9999; justify-content: center; align-items: center;">
+    <div class="modal-box" style="width: 1050px; max-width: 95vw; max-height: 88vh; display: flex; flex-direction: column;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <h2 style="margin: 0; font-size: 16px; color: var(--text-main);">&#128737;&#65039; Active Blocklist on Router Fleet</h2>
+          <span id="modal-blocklist-count" class="badge-tag red" style="font-size: 11px; padding: 3px 8px;">0 Rules</span>
+          <span id="blocklist-panel-title" style="display: none;"></span>
+          <span id="mikrotik-list-count" style="display: none;"></span>
+        </div>
+        <button onclick="closeActiveBlocklistModal()" style="background: transparent; border: none; color: var(--text-dim); font-size: 22px; cursor: pointer; line-height: 1;">&times;</button>
+      </div>
+      
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 10px; flex-wrap: wrap;">
+        <p style="margin: 0; font-size: 12px; color: var(--text-muted);">
+          Currently enforced dropped rules and prefixes pushed to MikroTik and Juniper router firewalls.
+        </p>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <input type="text" id="search-active-blocklist" class="form-control" placeholder="Search IP, subnet, router, comment..." style="width: 260px; height: 30px; font-size: 11.5px; padding: 4px 10px;" oninput="filterActiveBlocklist()" />
+          <button class="btn-refresh" onclick="openAddAddressModal()" style="font-weight: 600; color: #f87171; border-color: rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.1);">&#10010; Add Threat Rule</button>
+          <button class="btn-refresh" onclick="loadThreatData()" title="Refresh Blocklist">&#8635; Refresh</button>
+        </div>
+      </div>
+
+      <div class="table-container" style="flex: 1; max-height: 520px; overflow-y: auto;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width: 170px;">Router Node</th>
+              <th style="width: 180px;">Address / CIDR</th>
+              <th>Comment / Policy</th>
+              <th style="width: 170px;">Creation Time</th>
+              <th style="text-align: right; width: 140px;">Action</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-mikrotik-entries">
+            <tr><td colspan="5" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading active entries...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; margin-top: 14px;">
+        <button class="btn-action secondary" onclick="closeActiveBlocklistModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Threat Shield Whitelist / Protected Services Modal -->
+  <div id="modal-view-whitelist" class="modal-overlay" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(10, 14, 23, 0.88); backdrop-filter: blur(8px); z-index: 9999; justify-content: center; align-items: center;">
+    <div class="modal-box" style="width: 1100px; max-width: 95vw; max-height: 88vh; display: flex; flex-direction: column;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <h2 style="margin: 0; font-size: 16px; color: var(--text-main);">&#128304; Protected Services &amp; Threat Whitelist</h2>
+          <span id="whitelist-count-badge" class="badge-tag green" style="font-size: 11px; padding: 3px 8px;">0 Prefixes</span>
+        </div>
+        <button onclick="closeViewWhitelistModal()" style="background: transparent; border: none; color: var(--text-dim); font-size: 22px; cursor: pointer; line-height: 1;">&times;</button>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 10px; flex-wrap: wrap;">
+        <p style="margin: 0; font-size: 12px; color: var(--text-muted);">
+          Prefixes in this list are completely bypassed by Threat Shield (never flagged, never evaluated by AI, never blocked on routers).
+        </p>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <input type="text" id="search-threat-whitelist" class="form-control" placeholder="Search prefix, service, category..." style="width: 260px; height: 30px; font-size: 11.5px; padding: 4px 10px;" oninput="filterThreatWhitelist()" />
+          <button class="btn-refresh" onclick="openAddWhitelistModal()" style="font-weight: 600; color: var(--success); border-color: rgba(34, 197, 94, 0.4); background: rgba(34, 197, 94, 0.1);">&#10010; Add Whitelist Prefix</button>
+          <button class="btn-refresh" onclick="loadThreatWhitelist()" title="Refresh Whitelist">&#8635; Refresh</button>
+        </div>
+      </div>
+
+      <div class="table-container" style="flex: 1; max-height: 520px; overflow-y: auto;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width: 180px;">Prefix / Target</th>
+              <th>Service / Description</th>
+              <th>Category</th>
+              <th>ASN / Network Info</th>
+              <th>Added Date</th>
+              <th style="text-align: right; width: 90px;">Action</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-threat-whitelist">
+            <tr><td colspan="6" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading whitelist entries...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; margin-top: 14px;">
+        <button class="btn-action secondary" onclick="closeViewWhitelistModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3-Day Subscriber Quarantine Modal -->
+  <div id="modal-view-quarantine" class="modal-overlay" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(10, 14, 23, 0.88); backdrop-filter: blur(8px); z-index: 9999; justify-content: center; align-items: center;">
+    <div class="modal-box" style="width: 1180px; max-width: 95vw; max-height: 88vh; display: flex; flex-direction: column;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <h2 style="margin: 0; font-size: 16px; color: var(--text-main);">&#9203; 3-Day Quarantine Shield (<code>scanner</code> list)</h2>
+          <span id="quarantine-count-badge" class="badge-tag amber" style="font-size: 11px; padding: 3px 8px;">0 Active</span>
+        </div>
+        <button onclick="closeQuarantineModal()" style="background: transparent; border: none; color: var(--text-dim); font-size: 22px; cursor: pointer; line-height: 1;">&times;</button>
+      </div>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 10px; flex-wrap: wrap;">
+        <p style="margin: 0; font-size: 12px; color: var(--text-muted);">
+          Destinations quarantined for 3 days after a subscriber exceeded 50k total ports (&ge;10k ports on target). Auto-expires on MikroTik after 72h unless promoted.
+        </p>
+        <button class="btn-refresh" onclick="loadQuarantineEntries()" title="Refresh Quarantine List">&#8635; Refresh</button>
+      </div>
+      <div class="table-container" style="flex: 1; max-height: 520px; overflow-y: auto;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Target dst_ip</th>
+              <th>ASN / Org</th>
+              <th>Triggering Subscriber (src / NAT)</th>
+              <th>Ports / Flows</th>
+              <th>Status / Expires</th>
+              <th style="text-align: right; width: 220px;">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-quarantine-list">
+            <tr><td colspan="6" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading quarantine entries...</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div style="display: flex; justify-content: flex-end; margin-top: 14px;">
+        <button class="btn-action secondary" onclick="closeQuarantineModal()">Close</button>
       </div>
     </div>
   </div>
@@ -1690,6 +1879,16 @@
         <span>&#128202; Server &amp; Telemetry Health</span>
 
         <div class="badge-pulse"></div>
+
+      </button>
+
+
+
+      <button class="nav-tab-btn" id="tab-btn-pools" onclick="switchView('pools')">
+
+        <span>&#128421;&#65039; Ingestion &amp; NAT Pools</span>
+
+        <span class="badge-tag cyan" style="margin-left: auto; font-size: 9px; padding: 2px 5px;">LIVE</span>
 
       </button>
 
@@ -3098,6 +3297,24 @@
 
 
 
+        
+        <!-- KPI 3.5: Disk I/O Activity -->
+        <div class="kpi-card">
+          <div class="kpi-header">
+            <span>Disk I/O</span>
+            <span>&#128190;</span>
+          </div>
+          <div class="kpi-value" id="kpi-disk-io-rate">-- MB/s</div>
+          <div class="progress-bar-container">
+            <div class="progress-bar" id="kpi-disk-io-bar" style="width: 2%;"></div>
+          </div>
+          <div class="kpi-sub">
+            <span>Read: <strong id="kpi-disk-io-read">0.0 MB/s</strong></span>
+            <span>Write: <strong id="kpi-disk-io-write">0.0 MB/s</strong></span>
+          </div>
+        </div>
+
+
         <!-- KPI 4: Live Ingestion (EPS) -->
 
 
@@ -3186,7 +3403,7 @@
 
 
 
-            <span>Window EPS: <strong id="kpi-5m-rate">--</strong></span>
+            <span>IPv4 EPS: <strong id="kpi-v4-eps">--</strong></span>
 
 
 
@@ -3194,7 +3411,7 @@
 
 
 
-            <span>Active Routers: <strong id="kpi-routers-count">--</strong></span>
+            <span>IPv6 EPS: <strong id="kpi-v6-eps">--</strong></span>
 
 
 
@@ -3314,7 +3531,7 @@
 
 
 
-            <span>Compression: <strong id="kpi-comp-ratio">--</strong></span>
+            <span>IPv4 Logs: <strong id="kpi-v4-logs">--</strong></span>
 
 
 
@@ -3322,7 +3539,7 @@
 
 
 
-            <span>Footprint: <strong id="kpi-bytes-row">--</strong></span>
+            <span>IPv6 Logs: <strong id="kpi-v6-logs">--</strong></span>
 
 
 
@@ -3467,6 +3684,23 @@
 
 
         </div>
+
+        <!-- KPI 7: IPv6 Subscribers -->
+        <div class="kpi-card">
+          <div class="kpi-header">
+            <span>IPv6 Subscribers</span>
+            <span>&#127760;</span>
+          </div>
+          <div class="kpi-value" id="kpi-v6-prefixes">-- Subs</div>
+          <div class="progress-bar-container">
+            <div class="progress-bar" style="background: var(--purple); width: 100%;"></div>
+          </div>
+          <div class="kpi-sub">
+            <span>Active Nodes: <strong id="kpi-v6-nodes">--</strong></span>
+            <span>Footprint: <strong id="kpi-v6-bpr">--</strong></span>
+          </div>
+        </div>
+
 
 
 
@@ -4114,6 +4348,18 @@
 
 
 
+      <div class="table-card" id="v4-v6-compare-card" style="margin-top: 16px;">
+        <div class="section-title"><span>&#128202; IPv4 vs IPv6 Comparison</span><span style="font-size:11px;color:var(--text-dim);font-weight:500;">Live Telemetry</span></div>
+        <div class="table-container"><table class="data-table">
+          <thead><tr><th>Metric</th><th><span style="color:#2563eb;">&#9679;</span> IPv4</th><th><span style="color:#7c3aed;">&#9679;</span> IPv6</th><th>Combined / Share</th></tr></thead>
+          <tbody id="v4-v6-compare-tbody"><tr><td colspan="4" style="text-align:center;color:var(--text-dim);">Loading dual-stack comparison...</td></tr></tbody>
+        </table></div>
+      </div>
+
+    </div>
+
+    <!-- VIEW 1B: INGESTION & NAT POOLS -->
+    <div id="view-pools" class="view-panel">
       <!-- Detailed Tables -->
 
 
@@ -4150,11 +4396,15 @@
 
 
 
+          <button class="table-tab-btn" id="btn-table-livelogs" onclick="switchTableTab('livelogs')">&#128220; Live Logs</button>
 
 
 
 
-          <button class="table-tab-btn" id="btn-table-private" onclick="switchTableTab('private')">&#128101; Private Pool &amp; Heavy Subscribers</button>
+
+
+
+          
 
 
 
@@ -4298,7 +4548,7 @@
 
 
 
-              <tr><td colspan="7" style="text-align: center; color: var(--text-dim);">Loading router telemetry...</td></tr>
+              <tr><td colspan="8" style="text-align: center; color: var(--text-dim);">Loading router telemetry...</td></tr>
 
 
 
@@ -4530,7 +4780,7 @@
 
 
 
-              <tr><td colspan="7" style="text-align: center; color: var(--text-dim);">Loading public NAT pool...</td></tr>
+              <tr><td colspan="8" style="text-align: center; color: var(--text-dim);">Loading public NAT pool...</td></tr>
 
 
 
@@ -4558,201 +4808,120 @@
 
 
 
+        <!-- Table 3: Live NAT Flow Logs -->
 
+        <div class="table-container" id="table-view-livelogs" style="display: none;">
 
+          <div id="v6-logs-toggle-wrap" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+            <span style="font-size:11.5px;color:var(--text-muted);">Protocol Stream:</span>
+            <div class="v6-seg"><button id="btn-ll-v4" class="active" onclick="switchLiveLogsStack('v4')">IPv4</button><button id="btn-ll-v6" onclick="switchLiveLogsStack('v6')">IPv6</button></div>
+          </div>
 
-
-
-
-
-
-
-
-
-
-        <!-- Table 3: Private Pool & Subscribers Preview -->
-
-
-
-
-
-
-
-        <div class="table-container" id="table-view-private" style="display: none;">
-
-
-
-
-
-
+          <div id="v4-livelogs-native">
 
           <div style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
 
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
 
+              <select id="livelogs-router" onchange="fetchLiveLogs()" style="padding: 5px 8px; font-size: 12px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text-main, #fff); border-radius: 4px; outline: none;">
 
+                <option value="">All Routers</option>
 
+              </select>
 
+              <input type="text" id="livelogs-src-ip" placeholder="Private IP / CIDR" onkeydown="if(event.key==='Enter') fetchLiveLogs()" style="padding: 5px 8px; font-size: 12px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text-main, #fff); border-radius: 4px; outline: none; width: 135px;">
 
+              <input type="text" id="livelogs-nat-ip" placeholder="NAT IP / CIDR" onkeydown="if(event.key==='Enter') fetchLiveLogs()" style="padding: 5px 8px; font-size: 12px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text-main, #fff); border-radius: 4px; outline: none; width: 130px;">
 
-            <span style="font-size: 11.5px; color: var(--text-muted);" id="subscribers-preview-sub">Top private subscriber traffic in the selected window.</span>
+              <input type="text" id="livelogs-dst-ip" placeholder="Dest IP / CIDR" onkeydown="if(event.key==='Enter') fetchLiveLogs()" style="padding: 5px 8px; font-size: 12px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text-main, #fff); border-radius: 4px; outline: none; width: 130px;">
 
+              <input type="number" id="livelogs-port" placeholder="Port" min="1" max="65535" onkeydown="if(event.key==='Enter') fetchLiveLogs()" style="padding: 5px 8px; font-size: 12px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text-main, #fff); border-radius: 4px; outline: none; width: 78px;">
 
+              <select id="livelogs-limit" onchange="fetchLiveLogs()" style="padding: 5px 8px; font-size: 12px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text-main, #fff); border-radius: 4px; outline: none;">
 
+                <option value="50">50 rows</option>
 
+                <option value="100" selected>100 rows</option>
 
+              </select>
 
+              <select id="livelogs-interval" onchange="restartLiveLogsPoller()" style="padding: 5px 8px; font-size: 12px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--text-main, #fff); border-radius: 4px; outline: none;">
 
-            <button onclick="switchView('subscribers')" class="btn-table-action" style="padding: 5px 12px; font-weight: 600;">&#128101; Open Full Subscribers Tab &rarr;</button>
+                <option value="2000">2s poll</option>
 
+                <option value="3000" selected>3s poll</option>
 
+                <option value="5000">5s poll</option>
 
+              </select>
 
+            </div>
 
+            <div style="display: flex; align-items: center; gap: 6px;">
 
+              <span id="livelogs-status" style="font-size: 11.5px; color: var(--text-muted);">Live stream idle</span>
+
+              <button id="livelogs-toggle-btn" onclick="toggleLiveLogsPause()" class="btn-table-action" style="padding: 5px 10px; font-weight: 600;">&#9208; Pause</button>
+
+              <button onclick="fetchLiveLogs()" class="btn-table-action" style="padding: 5px 10px; font-weight: 600;">&#128260; Refresh</button>
+
+            </div>
 
           </div>
 
-
-
-
-
-
-
           <table class="data-table">
-
-
-
-
-
-
 
             <thead>
 
-
-
-
-
-
-
               <tr>
 
-
-
-
-
-
-
-                <th>Subscriber Private IP</th>
-
-
-
-
-
-
+                <th>Time</th>
 
                 <th>Router</th>
 
+                <th>Private IP:Port</th>
 
+                <th>NAT IP:Port</th>
 
+                <th>Dest IP:Port</th>
 
-
-
-
-                <th>Window Flows</th>
-
-
-
-
-
-
-
-                <th>Unique Targets</th>
-
-
-
-
-
-
-
-                <th>Distinct Ports</th>
-
-
-
-
-
-
-
-                <th>Assigned Public NAT IP</th>
-
-
-
-
-
-
-
-                <th>Behavior Profile</th>
-
-
-
-
-
-
-
-                <th>Forensics</th>
-
-
-
-
-
-
+                <th>Proto</th>
 
               </tr>
 
-
-
-
-
-
-
             </thead>
 
+            <tbody id="tbody-livelogs">
 
-
-
-
-
-
-            <tbody id="tbody-private">
-
-
-
-
-
-
-
-              <tr><td colspan="8" style="text-align: center; color: var(--text-dim);">Loading private subscribers...</td></tr>
-
-
-
-
-
-
+              <tr><td colspan="6" style="text-align: center; color: var(--text-dim);">Open this tab to start live NAT flow tailing...</td></tr>
 
             </tbody>
 
-
-
-
-
-
-
           </table>
 
+          </div>
 
-
-
-
-
+          <div id="v6-livelogs-pane" style="display: none;">
+            <div style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <input type="text" id="v6l-rtr" placeholder="Router IP" onkeydown="if(event.key==='Enter') window.__v6LoadLogs(0)" style="padding:5px 8px;font-size:12px;background:rgba(0,0,0,0.3);border:1px solid var(--border);color:var(--text-main, #fff);border-radius:4px;outline:none;width:120px;">
+                <input type="text" id="v6l-src" placeholder="Source IPv6 / CIDR" onkeydown="if(event.key==='Enter') window.__v6LoadLogs(0)" style="padding:5px 8px;font-size:12px;background:rgba(0,0,0,0.3);border:1px solid var(--border);color:var(--text-main, #fff);border-radius:4px;outline:none;width:170px;">
+                <input type="text" id="v6l-dst" placeholder="Dest IPv6 / CIDR" onkeydown="if(event.key==='Enter') window.__v6LoadLogs(0)" style="padding:5px 8px;font-size:12px;background:rgba(0,0,0,0.3);border:1px solid var(--border);color:var(--text-main, #fff);border-radius:4px;outline:none;width:160px;">
+                <input type="number" id="v6l-dport" placeholder="Port" min="1" max="65535" onkeydown="if(event.key==='Enter') window.__v6LoadLogs(0)" style="padding:5px 8px;font-size:12px;background:rgba(0,0,0,0.3);border:1px solid var(--border);color:var(--text-main, #fff);border-radius:4px;outline:none;width:78px;">
+                <select id="v6l-limit" onchange="window.__v6LoadLogs(0)" style="padding:5px 8px;font-size:12px;background:rgba(0,0,0,0.3);border:1px solid var(--border);color:var(--text-main, #fff);border-radius:4px;outline:none;"><option value="50">50 rows</option><option value="100" selected>100 rows</option></select>
+                <select id="v6l-interval" onchange="startV6LivePoller()" style="padding:5px 8px;font-size:12px;background:rgba(0,0,0,0.3);border:1px solid var(--border);color:var(--text-main, #fff);border-radius:4px;outline:none;"><option value="2000">2s poll</option><option value="3000" selected>3s poll</option><option value="5000">5s poll</option></select>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span id="v6l-status" style="font-size:11.5px;color:var(--text-muted);">Live stream idle</span>
+                <button id="v6l-pause-btn" onclick="toggleV6LiveLogsPause()" class="btn-table-action" style="padding:5px 10px;font-weight:600;">&#9208; Pause</button>
+                <button onclick="window.__v6LoadLogs(0)" class="btn-table-action" style="padding:5px 10px;font-weight:600;">&#128260; Refresh</button>
+              </div>
+            </div>
+            <table class="data-table">
+              <thead><tr><th>Time</th><th>Router</th><th>Source IPv6:Port</th><th>NAT IP:Port</th><th>Dest IP:Port</th><th>Proto</th></tr></thead>
+              <tbody id="v6l-body"><tr><td colspan="6" style="text-align:center;color:var(--text-dim);">Loading live IPv6 flows...</td></tr></tbody>
+            </table>
+          </div>
 
         </div>
 
@@ -4786,21 +4955,8 @@
 
 
 
+
     </div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     <!-- VIEW 2: DEDICATED PRIVATE POOL & HEAVY SUBSCRIBERS DASHBOARD -->
 
@@ -4812,91 +4968,29 @@
 
     <div id="view-subscribers" class="view-panel">
 
-
-
-
-
-
-
-      
-
-
-
-
-
-
+      <div id="v4-subs-native">
 
       <!-- Top Subscriber Controls Bar -->
 
-
-
-
-
-
-
       <div class="health-control-bar">
-
-
-
-
-
-
 
         <div class="health-status-badge">
 
-
-
-
-
-
-
           <div class="status-dot"></div>
-
-
-
-
-
-
 
           <span id="subs-overall-status">Private Pool Telemetry &amp; Heavy Subscriber Tracking</span>
 
-
-
-
-
-
-
         </div>
-
-
-
-
-
-
 
         <div class="health-actions">
 
-
-
-
-
-
+          <div id="v6-subs-toggle-wrap" style="display:inline-flex;align-items:center;">
+            <div class="v6-seg"><button id="btn-ss-v4" class="active" onclick="switchSubsStack('v4')">IPv4</button><button id="btn-ss-v6" onclick="switchSubsStack('v6')">IPv6</button></div>
+          </div>
 
           <span style="font-size: 11.5px; color: var(--text-dim);">Window: <strong id="subs-window-text" style="color: var(--accent);">Last 5 minutes</strong></span>
 
-
-
-
-
-
-
           <button class="btn-refresh" onclick="loadTelemetry()">&#8635; Refresh Telemetry</button>
-
-
-
-
-
-
 
         </div>
 
@@ -5458,7 +5552,7 @@
 
 
 
-        <div class="section-title">
+        <div class="section-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
 
 
 
@@ -5474,7 +5568,10 @@
 
 
 
-          <span style="color: var(--text-dim);" id="subs-table-sub">Showing Top 100 Most Active Subscribers</span>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span style="color: var(--text-dim);" id="subs-table-sub">Showing Top 10 Most Active Subscribers</span>
+            <button id="v4s-subs-more-btn" class="btn-table-action" style="padding:4px 10px;font-weight:600;" onclick="toggleV4SubsLimit()">More (Top 100) &rarr;</button>
+          </div>
 
 
 
@@ -5820,19 +5917,68 @@
 
       </div>
 
+      <div class="table-card" id="v4s-dst-card" style="margin-top: 14px;">
+        <div class="section-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span>&#127760; <span id="v4s-dst-title">Top 10 IPv4 Destinations</span></span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <select id="v4s-dst-pfx" class="form-control" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="window.__v4LoadTopDsts()">
+              <option value="auto">Auto (/24 → /16)</option>
+              <option value="16">Group by /16</option>
+              <option value="24" selected>Group by /24</option>
+              <option value="32">Exact /32</option>
+            </select>
+            <button id="v4s-dst-more-btn" class="btn-table-action" style="padding:4px 10px;font-weight:600;" onclick="window.__toggleV4DstLimit()">More (Top 100) &rarr;</button>
+          </div>
+        </div>
+        <div class="table-container"><table class="data-table">
+          <thead><tr><th style="width:45px;">#</th><th onclick="window.__sortV4Dst('dst_ip')" style="cursor:pointer;user-select:none;" title="Sort by Destination Prefix">Destination Prefix / IPv4<span id="v4dst-sort-dst_ip"> &#8693;</span></th><th onclick="window.__sortV4Dst('asn')" style="cursor:pointer;user-select:none;" title="Sort by ASN / Organization">ASN / Organization<span id="v4dst-sort-asn"> &#8693;</span></th><th onclick="window.__sortV4Dst('flows')" style="cursor:pointer;user-select:none;" title="Sort by Window Flows">Window Flows<span id="v4dst-sort-flows"> &#8693;</span></th><th onclick="window.__sortV4Dst('unique_subs')" style="cursor:pointer;user-select:none;" title="Sort by Unique Subscribers">Unique Subscribers<span id="v4dst-sort-unique_subs"> &#8693;</span></th><th onclick="window.__sortV4Dst('distinct_ports')" style="cursor:pointer;user-select:none;" title="Sort by Distinct Ports">Distinct Ports<span id="v4dst-sort-distinct_ports"> &#9660;</span></th><th style="text-align:right;">Forensics Action</th></tr></thead>
+          <tbody id="v4s-dst-tbody"><tr><td colspan="7" style="text-align:center;color:var(--text-dim);">Loading top IPv4 destinations...</td></tr></tbody>
+        </table></div>
+      </div>
 
+      </div>
 
-
-
-
-
-
-
-
-
-
-
-
+      <div id="v6-subs-pane" style="display: none;">
+        <div class="health-control-bar">
+          <div class="health-status-badge"><div class="status-dot"></div><span>IPv6 Telemetry &amp; Heavy Subscriber Tracking</span></div>
+          <div class="health-actions">
+            <span style="font-size:11.5px;color:var(--text-dim);">Window: <strong id="v6s-win-label" style="color:var(--accent);">Last 5 minutes</strong></span>
+            <button class="btn-refresh" onclick="window.__v6LoadSubs()">&#8635; Refresh Telemetry</button>
+          </div>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi-card purple"><div class="kpi-header"><span>Active IPv6 Subscribers</span><span>&#128101;</span></div><div class="kpi-value" id="v6s-kpi-subs">--</div><div class="progress-bar-container"><div class="progress-bar purple" style="width:100%;"></div></div></div>
+          <div class="kpi-card"><div class="kpi-header"><span>Total Window Flows</span><span>&#128200;</span></div><div class="kpi-value" id="v6s-kpi-flows">--</div><div class="progress-bar-container"><div class="progress-bar" style="width:100%;"></div></div><div class="kpi-sub"><span>Window Rate: <strong id="v6s-kpi-eps">--</strong></span></div></div>
+          <div class="kpi-card warning"><div class="kpi-header"><span>Heavy Subscribers</span><span>&#9889;</span></div><div class="kpi-value" id="v6s-kpi-heavy">--</div><div class="progress-bar-container"><div class="progress-bar" style="background:var(--warning);width:100%;"></div></div></div>
+          <div class="kpi-card danger"><div class="kpi-header"><span>Potential Scanners</span><span>&#128680;</span></div><div class="kpi-value" id="v6s-kpi-scan">--</div><div class="progress-bar-container"><div class="progress-bar" style="background:var(--danger);width:100%;"></div></div></div>
+        </div>
+        <div class="table-card" style="margin-top:14px;">
+          <div class="section-title"><span>&#128101; Top 10 IPv6 Subscribers (/64)</span></div>
+          <div class="table-container"><table class="data-table">
+            <thead><tr><th style="width:45px;">#</th><th>Subscriber IPv6 (/64)</th><th>Router Ingress Node</th><th>Window Flows</th><th>Unique Targets (Dst IPs)</th><th>Distinct Ports</th><th>Behavior &amp; Threat Tag</th><th style="text-align:right;">Forensics Action</th></tr></thead>
+            <tbody id="v6s-tbody"><tr><td colspan="8" style="text-align:center;color:var(--text-dim);">Loading IPv6 subscribers...</td></tr></tbody>
+          </table></div>
+        </div>
+        <div class="table-card" style="margin-top:14px;">
+          <div class="section-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span>&#127760; <span id="v6s-dst-title">Top 10 IPv6 Destinations</span></span>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <select id="v6s-dst-pfx" class="form-control" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="window.__v6LoadSubs()">
+                <option value="auto">Auto (/64 → /48 → /32)</option>
+                <option value="32">Group by /32</option>
+                <option value="48" selected>Group by /48</option>
+                <option value="64">Group by /64</option>
+                <option value="128">Exact /128</option>
+              </select>
+              <button id="v6s-dst-more-btn" class="btn-table-action" style="padding:4px 10px;font-weight:600;" onclick="window.__toggleV6DstLimit()">More (Top 100) &rarr;</button>
+            </div>
+          </div>
+          <div class="table-container"><table class="data-table">
+            <thead><tr><th style="width:45px;">#</th><th onclick="window.__sortV6Dst('dst_ip')" style="cursor:pointer;user-select:none;" title="Sort by Destination Prefix">Destination Prefix / IPv6<span id="v6dst-sort-dst_ip"> &#8693;</span></th><th onclick="window.__sortV6Dst('asn')" style="cursor:pointer;user-select:none;" title="Sort by ASN / Organization">ASN / Organization<span id="v6dst-sort-asn"> &#8693;</span></th><th onclick="window.__sortV6Dst('flows')" style="cursor:pointer;user-select:none;" title="Sort by Window Flows">Window Flows<span id="v6dst-sort-flows"> &#8693;</span></th><th onclick="window.__sortV6Dst('unique_subs')" style="cursor:pointer;user-select:none;" title="Sort by Unique Subscribers">Unique /64 Subscribers<span id="v6dst-sort-unique_subs"> &#8693;</span></th><th onclick="window.__sortV6Dst('distinct_ports')" style="cursor:pointer;user-select:none;" title="Sort by Distinct Ports">Distinct Ports<span id="v6dst-sort-distinct_ports"> &#9660;</span></th><th style="text-align:right;">Forensics Action</th></tr></thead>
+            <tbody id="v6s-dst-tbody"><tr><td colspan="7" style="text-align:center;color:var(--text-dim);">Loading top IPv6 destinations...</td></tr></tbody>
+          </table></div>
+        </div>
+      </div>
 
     </div>
 
@@ -6147,6 +6293,8 @@
 
 
               <option value="ICMP">ICMP</option>
+
+              <option value="IPV6-ICMP">IPV6-ICMP</option>
 
 
 
@@ -6904,7 +7052,7 @@
 
 
 
-                <td colspan="7" style="text-align: center; padding: 36px 0; color: var(--text-dim);">
+                <td colspan="8" style="text-align: center; padding: 36px 0; color: var(--text-dim);">
 
 
 
@@ -7090,6 +7238,12 @@
           <button class="btn-refresh" onclick="openAddAddressModal()">&#10010; Add Threat Rule</button>
 
           <button class="btn-action primary" id="btn-sync-mikrotik" onclick="triggerManualAIScan()">&#9889; Run AI Scan Now</button>
+
+          <button class="btn-refresh" id="btn-show-active-blocklist" onclick="openActiveBlocklistModal()" style="font-weight: 600;" title="View Active Blocklist Rules on Router Fleet">&#128737; Active Blocklist <span id="top-blocklist-badge" class="badge-tag red" style="font-size: 10px; padding: 2px 6px; margin-left: 4px;">0</span></button>
+
+          <button class="btn-refresh" id="btn-show-whitelist" onclick="openViewWhitelistModal()" style="font-weight: 600;" title="View Protected Services & Threat Whitelist">&#128304; Protected Services <span id="top-whitelist-badge" class="badge-tag green" style="font-size: 10px; padding: 2px 6px; margin-left: 4px;">0</span></button>
+
+          <button class="btn-refresh" id="btn-show-quarantine" onclick="openQuarantineModal()" style="font-weight: 600; border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;" title="View 3-Day Quarantined Destinations (scanner list)">&#9203; 3-Day Quarantine <span id="top-quarantine-badge" class="badge-tag amber" style="font-size: 10px; padding: 2px 6px; margin-left: 4px;">0</span></button>
 
           <button class="btn-refresh" onclick="loadThreatData()">&#8635; Refresh</button>
 
@@ -7333,463 +7487,34 @@
 
 
 
-      <!-- 2-Column: Detected Threats Table & Active Router Fleet Blocklist Table -->
-
-
-
-
-
-
-
-      <div class="dual-grid">
-
-
-
-
-
-
-
-        
-
-
-
-
-
-
-
-        <!-- Left: Detected Threats in last 15m -->
-
-
-
-
-
-
-
-        <div class="section-card" style="display: flex; flex-direction: column;">
-
-
-
-
-
-
-
-          <div class="section-title">
-
-
-
-
-
-
-
-            <span>&#128308; 🧠 Live 15-Minute AI Threat Stream</span>
-
-
-
-
-
-
-
-            <span id="threat-candidate-count" style="color: var(--text-dim);">Scanning...</span>
-
-
-
-
-
-
-
-          </div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-          <div class="table-container" style="flex: 1; max-height: 480px; overflow-y: auto;">
-
-
-
-
-
-
-
-            <table class="data-table">
-
-
-
-
-
-
-
-              <thead>
-
-
-
-
-
-
-
-                <tr>
-
-
-
-
-
-
-
-                  <th>Target IP</th>
-
-
-
-
-
-
-
-                  <th>Threat Type</th>
-
-
-
-
-
-
-
-                  <th>Distinct Ports</th>
-
-
-
-
-
-
-
-                  <th>Flows</th>
-
-
-
-
-
-
-
-                  <th>Subscribers</th>
-
-
-
-
-
-
-
-                  <th>Status</th>
-
-
-
-
-
-
-
-                  <th style="text-align: right;">Action</th>
-
-
-
-
-
-
-
-                </tr>
-
-
-
-
-
-
-
-              </thead>
-
-
-
-
-
-
-
-              <tbody id="tbody-threat-candidates">
-
-
-
-
-
-
-
-                <tr><td colspan="7" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading detected threats...</td></tr>
-
-
-
-
-
-
-
-              </tbody>
-
-
-
-
-
-
-
-            </table>
-
-
-
-
-
-
-
-          </div>
-
-
-
-
-
-
-
+            <!-- Live 15-Minute AI Threat Stream Table (Full Width) -->
+      <div class="section-card" style="margin-top: 15px; display: flex; flex-direction: column;">
+        <div class="section-title">
+          <span>&#128308; 🧠 Live 15-Minute AI Threat Stream</span>
+          <span id="threat-candidate-count" style="color: var(--text-dim);">Scanning...</span>
         </div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-        <!-- Right: Active Blocklist on Router Fleet -->
-
-
-
-
-
-
-
-        <div class="section-card" style="display: flex; flex-direction: column;">
-
-
-
-
-
-
-
-          <div class="section-title">
-
-
-
-
-
-
-
-            <span id="blocklist-panel-title">&#128737;&#65039; Active Blocklist on Selected Router / Fleet</span>
-
-
-
-
-
-
-
-            <span id="mikrotik-list-count" style="color: var(--text-muted);">Loading list...</span>
-
-
-
-
-
-
-
-          </div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-          <div class="table-container" style="flex: 1; max-height: 480px; overflow-y: auto;">
-
-
-
-
-
-
-
-            <table class="data-table">
-
-
-
-
-
-
-
-              <thead>
-
-
-
-
-
-
-
-                <tr>
-
-
-
-
-
-
-
-                  <th>Router Node</th>
-
-
-
-
-
-
-
-                  <th>Address / CIDR</th>
-
-
-
-
-
-
-
-                  <th>Comment / Policy</th>
-
-
-
-
-
-
-
-                  <th>Creation Time</th>
-
-
-
-
-
-
-
-                  <th style="text-align: right;">Action</th>
-
-
-
-
-
-
-
-                </tr>
-
-
-
-
-
-
-
-              </thead>
-
-
-
-
-
-
-
-              <tbody id="tbody-mikrotik-entries">
-
-
-
-
-
-
-
-                <tr><td colspan="5" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading active entries...</td></tr>
-
-
-
-
-
-
-
-              </tbody>
-
-
-
-
-
-
-
-            </table>
-
-
-
-
-
-
-
-          </div>
-
-
-
-
-
-
-
+        <div class="table-container" style="flex: 1; max-height: 580px; overflow-y: auto;">
+          <table class="data-table">
+            <thead>
+                            <tr>
+                <th>Target Subnet / IP</th>
+                <th>Service Attribution</th>
+                <th>ASN & Network Owner</th>
+                <th>Traffic Nature</th>
+                <th>Flows</th>
+                <th>Subs</th>
+                <th>AI Verdict</th>
+                <th style="text-align: right;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-threat-candidates">
+              <tr><td colspan="8" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading detected threats...</td></tr>
+            </tbody>
+          </table>
         </div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
       </div>
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    </div>
+</div>
 
 
 
@@ -8189,7 +7914,7 @@
 
                 <tbody id="tbody-routers-fleet">
 
-                  <tr><td colspan="7" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading router fleet...</td></tr>
+                  <tr><td colspan="8" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading router fleet...</td></tr>
 
                 </tbody>
 
@@ -8735,8 +8460,329 @@
 
 
 
-    <script src="/static/js/app.js?v=2026100201"></script>
+    <script src="/static/js/app.js?v=20261229_native"></script>
 
+
+<script>
+// ============================================================
+// THREAT SHIELD MODALS & DIRECT ENGINE CONTROLLER (FAIL-SAFE)
+// ============================================================
+function openActiveBlocklistModal() {
+  const m = document.getElementById("modal-view-blocklist");
+  if (m) {
+    m.style.display = "flex";
+    const inp = document.getElementById("search-active-blocklist");
+    if (inp) inp.focus();
+  }
+  syncActiveBlocklistUI();
+}
+
+function closeActiveBlocklistModal() {
+  const m = document.getElementById("modal-view-blocklist");
+  if (m) m.style.display = "none";
+}
+
+function openViewWhitelistModal() {
+  const m = document.getElementById("modal-view-whitelist");
+  if (m) {
+    m.style.display = "flex";
+    const inp = document.getElementById("search-threat-whitelist");
+    if (inp) inp.focus();
+  }
+  syncWhitelistUI();
+}
+
+function openQuarantineModal() {
+  const m = document.getElementById("modal-view-quarantine");
+  if (m) {
+    m.style.display = "flex";
+    loadQuarantineEntries();
+  }
+}
+
+function closeQuarantineModal() {
+  const m = document.getElementById("modal-view-quarantine");
+  if (m) m.style.display = "none";
+}
+
+async function loadQuarantineEntries() {
+  const tbody = document.getElementById("tbody-quarantine-list");
+  const token = (typeof authToken !== 'undefined' && authToken) || localStorage.getItem('nat_ai_token');
+  if (!token) return;
+  try {
+    const res = await fetch("/api/v1/threats/quarantine", {
+      headers: { "Authorization": `Bearer ${token}` }
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const entries = data.entries || [];
+    const topBadge = document.getElementById("top-quarantine-badge");
+    const modalBadge = document.getElementById("quarantine-count-badge");
+    if (topBadge) topBadge.textContent = entries.length;
+    if (modalBadge) modalBadge.textContent = `${entries.length} Active`;
+    if (!tbody) return;
+    if (entries.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-dim); padding: 24px;">No active 3-day quarantined targets.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = entries.map(e => {
+      let ttlText = '<span class="badge-tag red">Permanent</span>';
+      if (e.status === "quarantined_3d" && e.remaining_seconds != null) {
+        const hrs = Math.floor(e.remaining_seconds / 3600);
+        const mins = Math.floor((e.remaining_seconds % 3600) / 60);
+        ttlText = `<span class="badge-tag amber">${hrs}h ${mins}m left</span>`;
+      }
+      const permBtn = e.status === "permanent" ? "" :
+        `<button class="btn-action primary" onclick="promoteQuarantineEntry('${e.target}')" style="padding: 3px 8px; font-size: 11px; margin-right: 4px;">Make Permanent</button>`;
+      return `<tr>
+        <td><code>${e.target}</code></td>
+        <td>${e.asn || ''} ${e.org_name || 'External'}</td>
+        <td><code>${e.src_ip}</code> <small style="color:var(--text-dim)">(NAT ${e.nat_ip || '-'} @ ${e.router_ip || '-'})</small><br><small style="color:var(--text-dim)">${e.first_seen || ''}</small></td>
+        <td>${Number(e.distinct_ports || 0).toLocaleString()}p / ${Number(e.total_flows || 0).toLocaleString()}f</td>
+        <td>${ttlText}</td>
+        <td style="text-align: right; white-space: nowrap;">
+          ${permBtn}
+          <button class="btn-action secondary" onclick="releaseQuarantineEntry('${e.target}', true)" style="padding: 3px 8px; font-size: 11px; color: var(--success);">Release &amp; Whitelist</button>
+        </td>
+      </tr>`;
+    }).join("");
+  } catch (err) {
+    if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--danger); padding: 24px;">Failed to load quarantine list.</td></tr>';
+  }
+}
+
+async function promoteQuarantineEntry(target) {
+  if (!confirm(`Promote ${target} to permanent block on scanner list?`)) return;
+  const token = (typeof authToken !== 'undefined' && authToken) || localStorage.getItem('nat_ai_token');
+  const res = await fetch("/api/v1/threats/quarantine/promote", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+    body: JSON.stringify({ target })
+  });
+  if (res.ok) {
+    loadQuarantineEntries();
+    if (typeof loadThreatData === "function") loadThreatData();
+  } else {
+    alert("Failed to promote quarantine entry.");
+  }
+}
+
+async function releaseQuarantineEntry(target, whitelist) {
+  if (!confirm(`Release ${target} from quarantine${whitelist ? ' and add to whitelist' : ''}?`)) return;
+  const token = (typeof authToken !== 'undefined' && authToken) || localStorage.getItem('nat_ai_token');
+  const res = await fetch("/api/v1/threats/quarantine/release", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+    body: JSON.stringify({ target, whitelist: !!whitelist })
+  });
+  if (res.ok) {
+    loadQuarantineEntries();
+    if (typeof loadThreatData === "function") loadThreatData();
+  } else {
+    alert("Failed to release quarantine entry.");
+  }
+}
+
+window.openQuarantineModal = openQuarantineModal;
+window.closeQuarantineModal = closeQuarantineModal;
+window.loadQuarantineEntries = loadQuarantineEntries;
+window.promoteQuarantineEntry = promoteQuarantineEntry;
+window.releaseQuarantineEntry = releaseQuarantineEntry;
+
+function closeViewWhitelistModal() {
+  const m = document.getElementById("modal-view-whitelist");
+  if (m) m.style.display = "none";
+}
+
+async function syncActiveBlocklistUI() {
+  const token = (typeof authToken !== 'undefined' && authToken) || localStorage.getItem('nat_ai_token');
+  if (!token) return;
+  const routerId = (typeof selectedThreatRouter !== 'undefined' && selectedThreatRouter) || 'all';
+  try {
+    const res = await fetch(`/api/v1/threats/fleet-list?router_id=${encodeURIComponent(routerId)}`, {
+      headers: { "Authorization": `Bearer ${token}` }
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const entries = data.entries || [];
+    window.currentRawMikrotikEntries = entries;
+    
+    const badge = document.getElementById("top-blocklist-badge");
+    if (badge) badge.innerText = entries.length;
+    const mBadge = document.getElementById("modal-blocklist-count");
+    if (mBadge) mBadge.innerText = `${entries.length} Rules`;
+    
+    renderBlocklistRows(entries);
+  } catch (e) {
+    console.warn("syncActiveBlocklistUI error:", e);
+  }
+}
+
+function renderBlocklistRows(entries) {
+  const tbody = document.getElementById("tbody-mikrotik-entries");
+  if (!tbody) return;
+  if (!entries || !entries.length) {
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--text-dim); padding: 24px;">No active threat block rules on selected router / fleet.</td></tr>`;
+    return;
+  }
+  let html = "";
+  entries.forEach(item => {
+    const addr = item.address || "";
+    const comment = item.comment || item.list || "";
+    const creation = item.creation_time || "--";
+    const routerIp = item.router_ip || "Fleet";
+    const vendor = item.vendor || "mikrotik";
+    const vendorBadge = vendor === "juniper" ? `<span class="badge-tag purple" style="font-size: 10px; padding: 2px 6px;">⚡ Juniper Junos</span>` : `<span class="badge-tag cyan" style="font-size: 10px; padding: 2px 6px;">🛡️ MikroTik</span>`;
+
+    html += `
+      <tr>
+        <td>
+          <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span style="font-size: 11.5px; font-weight: 600; color: var(--text-main);">${routerIp}</span>
+            ${vendorBadge}
+          </div>
+        </td>
+        <td><strong style="color: var(--danger); font-family: 'JetBrains Mono', monospace;">${addr}</strong></td>
+        <td style="font-size: 11px; color: var(--text-muted); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${comment}">${comment}</td>
+        <td style="font-size: 11px; color: var(--text-dim);">${creation}</td>
+        <td style="text-align: right;">
+          <div style="display: flex; gap: 4px; justify-content: flex-end;">
+            <button class="btn btn-secondary" style="padding: 2px 6px; font-size: 10px;" onclick="if(typeof drilldownForensics==='function') drilldownForensics('${addr.split('/')[0]}');">&#128269; Forensics</button>
+            <button class="btn btn-secondary" style="padding: 2px 6px; font-size: 10px; color: var(--danger);" onclick="if(typeof removeMikrotikEntry==='function') removeMikrotikEntry('${addr}', '${item.router_id || routerIp}');">&#10005; Remove</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  });
+  tbody.innerHTML = html;
+}
+
+function filterActiveBlocklist() {
+  const inp = document.getElementById("search-active-blocklist");
+  if (!inp) return;
+  const q = inp.value.toLowerCase().trim();
+  const all = window.currentRawMikrotikEntries || [];
+  if (!q) {
+    renderBlocklistRows(all);
+    return;
+  }
+  const filtered = all.filter(item => {
+    const addr = (item.address || "").toLowerCase();
+    const comment = (item.comment || item.list || "").toLowerCase();
+    const rip = (item.router_ip || "").toLowerCase();
+    const vendor = (item.vendor || "").toLowerCase();
+    return addr.includes(q) || comment.includes(q) || rip.includes(q) || vendor.includes(q);
+  });
+  renderBlocklistRows(filtered);
+}
+
+async function syncWhitelistUI() {
+  const token = (typeof authToken !== 'undefined' && authToken) || localStorage.getItem('nat_ai_token');
+  if (!token) return;
+  try {
+    const res = await fetch("/api/v1/threats/whitelist", {
+      headers: { "Authorization": `Bearer ${token}` }
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.status === "ok" && data.whitelist) {
+      const entries = Object.values(data.whitelist.entries || {});
+      window.currentWhitelistEntries = entries;
+      const b = document.getElementById("whitelist-count-badge");
+      if (b) b.innerText = `${entries.length} Prefixes`;
+      const topB = document.getElementById("top-whitelist-badge");
+      if (topB) topB.innerText = entries.length;
+      renderWhitelistRows(entries);
+    }
+  } catch (e) {
+    console.warn("syncWhitelistUI error:", e);
+  }
+}
+
+function renderWhitelistRows(entries) {
+  const tbody = document.getElementById("tbody-threat-whitelist");
+  if (!tbody) return;
+  if (!entries || entries.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-dim); padding: 30px;">No whitelisted prefixes found. Click "Add Whitelist Prefix" to protect critical subnets.</td></tr>`;
+    return;
+  }
+  function esc(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  tbody.innerHTML = entries.map(entry => {
+    const target = esc(entry.target || "");
+    const desc = esc(entry.description || "—");
+    const category = esc(entry.category || "General");
+    const asn = esc(entry.asn ? `${entry.asn} ${entry.as_name || ''}`.trim() : "—");
+    const createdAt = esc(entry.created_at || "—");
+
+    let badgeColor = "var(--primary)";
+    if (category.toLowerCase().includes("camera")) badgeColor = "var(--warning)";
+    else if (category.toLowerCase().includes("cloud")) badgeColor = "var(--info, #38bdf8)";
+    else if (category.toLowerCase().includes("social")) badgeColor = "var(--purple, #a855f7)";
+    else if (category.toLowerCase().includes("peering")) badgeColor = "var(--success)";
+
+    return `<tr>
+      <td>
+        <div style="font-family: var(--font-mono, monospace); font-weight: 600; color: var(--text-main); font-size: 12.5px;">${target}</div>
+      </td>
+      <td>
+        <div style="font-weight: 500; color: var(--text-main);">${desc}</div>
+      </td>
+      <td>
+        <span class="badge-tag" style="background: rgba(255,255,255,0.06); color: ${badgeColor}; border: 1px solid ${badgeColor}; font-size: 10.5px; padding: 2px 7px;">${category}</span>
+      </td>
+      <td>
+        <div style="font-size: 11px; color: var(--text-dim); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${asn}">${asn}</div>
+      </td>
+      <td>
+        <div style="font-size: 11px; color: var(--text-muted);">${createdAt}</div>
+      </td>
+      <td style="text-align: right;">
+        <button class="btn-action secondary" onclick="if(typeof removeThreatWhitelistEntry==='function') removeThreatWhitelistEntry('${entry.target}');" style="padding: 3px 8px; font-size: 11px; color: var(--danger); border-color: rgba(239, 68, 68, 0.4);" title="Remove from whitelist">Remove</button>
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+function filterThreatWhitelist() {
+  const searchInput = document.getElementById("search-threat-whitelist");
+  if (!searchInput) return;
+  const query = searchInput.value.toLowerCase().trim();
+  const all = window.currentWhitelistEntries || [];
+  if (!query) {
+    renderWhitelistRows(all);
+    return;
+  }
+  const filtered = all.filter(e => {
+    const target = (e.target || "").toLowerCase();
+    const desc = (e.description || "").toLowerCase();
+    const cat = (e.category || "").toLowerCase();
+    const asn = (e.asn || "").toLowerCase();
+    const asName = (e.as_name || "").toLowerCase();
+    return target.includes(query) || desc.includes(query) || cat.includes(query) || asn.includes(query) || asName.includes(query);
+  });
+  renderWhitelistRows(filtered);
+}
+
+// Global exposure
+window.openActiveBlocklistModal = openActiveBlocklistModal;
+window.closeActiveBlocklistModal = closeActiveBlocklistModal;
+window.filterActiveBlocklist = filterActiveBlocklist;
+window.openViewWhitelistModal = openViewWhitelistModal;
+window.closeViewWhitelistModal = closeViewWhitelistModal;
+window.filterThreatWhitelist = filterThreatWhitelist;
+window.syncActiveBlocklistUI = syncActiveBlocklistUI;
+window.syncWhitelistUI = syncWhitelistUI;
+
+// Auto-sync initial counts
+setTimeout(function() {
+  syncActiveBlocklistUI();
+  syncWhitelistUI();
+}, 600);
+</script>
+
+<div style="display:none"><span id="kpi-5m-rate"></span><span id="kpi-routers-count"></span><span id="kpi-comp-ratio"></span><span id="kpi-bytes-row"></span></div>
 </body>
 
 

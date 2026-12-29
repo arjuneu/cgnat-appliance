@@ -1,3 +1,13 @@
+function formatDiskSpeed(mibs) {
+  if (mibs === undefined || mibs === null || isNaN(mibs)) return "0.0 MB/s";
+  if (mibs <= 0.001) return "0.0 MB/s";
+  if (mibs < 1.0) {
+    const kibs = Math.round(mibs * 1024);
+    return `${kibs} KB/s`;
+  }
+  return `${Number(mibs).toFixed(2)} MB/s`;
+}
+
 
 // ==============================================================================
 // THEME CONTROLLER (Light / Dark Mode Dual Toggle)
@@ -339,12 +349,14 @@ let authToken = localStorage.getItem("nat_ai_token");
       currentView = viewName;
 
       const healthView = document.getElementById("view-health");
+      const poolsView = document.getElementById("view-pools");
       const subsView = document.getElementById("view-subscribers");
       const exportView = document.getElementById("view-export");
       const threatsView = document.getElementById("view-threats");
       const systemView = document.getElementById("view-system") || document.getElementById("view-users");
 
       const healthBtn = document.getElementById("tab-btn-health");
+      const poolsBtn = document.getElementById("tab-btn-pools");
       const subsBtn = document.getElementById("tab-btn-subscribers");
       const exportBtn = document.getElementById("tab-btn-export");
       const threatsBtn = document.getElementById("tab-btn-threats");
@@ -358,6 +370,8 @@ let authToken = localStorage.getItem("nat_ai_token");
 
       if (healthBtn) healthBtn.classList.toggle("active", viewName === "health");
 
+      if (poolsBtn) poolsBtn.classList.toggle("active", viewName === "pools");
+
       if (subsBtn) subsBtn.classList.toggle("active", viewName === "subscribers");
 
       if (exportBtn) exportBtn.classList.toggle("active", viewName === "export");
@@ -369,6 +383,8 @@ let authToken = localStorage.getItem("nat_ai_token");
 
 
       if (healthView) healthView.classList.toggle("active", viewName === "health");
+
+      if (poolsView) poolsView.classList.toggle("active", viewName === "pools");
 
       if (subsView) subsView.classList.toggle("active", viewName === "subscribers");
 
@@ -392,11 +408,29 @@ let authToken = localStorage.getItem("nat_ai_token");
 
 
 
+      if (viewName !== "pools") {
+
+        stopLiveLogsPoller();
+
+      }
+
       if (viewName === "health") {
 
         title.innerHTML = "&#128202; Server &amp; Pipeline Telemetry Health";
 
         loadTelemetry();
+
+      } else if (viewName === "pools") {
+
+        title.innerHTML = "&#128421;&#65039; Ingestion &amp; NAT Pools";
+
+        loadTelemetry();
+
+        if (activeTableTab === "livelogs" && !liveLogsPaused) {
+
+          startLiveLogsPoller();
+
+        }
 
       } else if (viewName === "subscribers") {
 
@@ -434,22 +468,149 @@ let authToken = localStorage.getItem("nat_ai_token");
 
 
 
+    let activeTableTab = "routers";
+    let liveLogsPaused = false;
+    let liveLogsTimer = null;
+    let liveLogsFetching = false;
+
     function switchTableTab(tab) {
 
-      document.getElementById("btn-table-routers").classList.toggle("active", tab === "routers");
+      activeTableTab = tab;
+      const btnRouters = document.getElementById("btn-table-routers");
+      const btnNat = document.getElementById("btn-table-nat");
+      const btnLive = document.getElementById("btn-table-livelogs");
+      const btnPrivate = document.getElementById("btn-table-private");
+      if (btnRouters) btnRouters.classList.toggle("active", tab === "routers");
+      if (btnNat) btnNat.classList.toggle("active", tab === "nat");
+      if (btnLive) btnLive.classList.toggle("active", tab === "livelogs");
+      if (btnPrivate) btnPrivate.classList.toggle("active", tab === "private");
 
-      document.getElementById("btn-table-nat").classList.toggle("active", tab === "nat");
+      const viewRouters = document.getElementById("table-view-routers");
+      const viewNat = document.getElementById("table-view-nat");
+      const viewLive = document.getElementById("table-view-livelogs");
+      const viewPrivate = document.getElementById("table-view-private");
+      if (viewRouters) viewRouters.style.display = (tab === "routers") ? "block" : "none";
+      if (viewNat) viewNat.style.display = (tab === "nat") ? "block" : "none";
+      if (viewLive) viewLive.style.display = (tab === "livelogs") ? "block" : "none";
+      if (viewPrivate) viewPrivate.style.display = (tab === "private") ? "block" : "none";
 
-      document.getElementById("btn-table-private").classList.toggle("active", tab === "private");
+      if (tab === "livelogs" && currentView === "pools" && !liveLogsPaused) {
+        fetchLiveLogs();
+        startLiveLogsPoller();
+      } else {
+        stopLiveLogsPoller();
+      }
 
+    }
 
+    function populateLiveLogsRouters(routers) {
+      const sel = document.getElementById("livelogs-router");
+      if (!sel || !Array.isArray(routers)) return;
+      const prev = sel.value;
+      const ips = routers.map(r => r.router_ip).filter(Boolean);
+      sel.innerHTML = '<option value="">All Routers</option>' + ips.map(ip => `<option value="${ip}">${ip}</option>`).join("");
+      if (prev && ips.includes(prev)) sel.value = prev;
+    }
 
-      document.getElementById("table-view-routers").style.display = (tab === "routers") ? "block" : "none";
+    function startLiveLogsPoller() {
+      stopLiveLogsPoller();
+      if (liveLogsPaused) return;
+      const intervalEl = document.getElementById("livelogs-interval");
+      const ms = intervalEl ? parseInt(intervalEl.value || "3000", 10) : 3000;
+      liveLogsTimer = setInterval(() => {
+        if (currentView === "pools" && activeTableTab === "livelogs" && !liveLogsPaused) {
+          fetchLiveLogs();
+        }
+      }, ms);
+    }
 
-      document.getElementById("table-view-nat").style.display = (tab === "nat") ? "block" : "none";
+    function stopLiveLogsPoller() {
+      if (liveLogsTimer) {
+        clearInterval(liveLogsTimer);
+        liveLogsTimer = null;
+      }
+    }
 
-      document.getElementById("table-view-private").style.display = (tab === "private") ? "block" : "none";
+    function restartLiveLogsPoller() {
+      if (currentView === "pools" && activeTableTab === "livelogs" && !liveLogsPaused) {
+        startLiveLogsPoller();
+      }
+    }
 
+    function toggleLiveLogsPause() {
+      liveLogsPaused = !liveLogsPaused;
+      const btn = document.getElementById("livelogs-toggle-btn");
+      const statusEl = document.getElementById("livelogs-status");
+      if (liveLogsPaused) {
+        stopLiveLogsPoller();
+        if (btn) btn.innerHTML = "&#9654; Resume";
+        if (statusEl) statusEl.innerText = "Paused";
+      } else {
+        if (btn) btn.innerHTML = "&#9208; Pause";
+        fetchLiveLogs();
+        startLiveLogsPoller();
+      }
+    }
+
+    async function fetchLiveLogs() {
+      if (liveLogsFetching) return;
+      const tbody = document.getElementById("tbody-livelogs");
+      if (!tbody) return;
+      // Avoid jumping rows while operator is selecting text to copy
+      const sel = window.getSelection ? window.getSelection().toString() : "";
+      if (sel && sel.trim().length > 0) return;
+
+      liveLogsFetching = true;
+      try {
+        const params = new URLSearchParams();
+        const routerIp = (document.getElementById("livelogs-router") || {}).value || "";
+        const srcIp = ((document.getElementById("livelogs-src-ip") || {}).value || "").trim();
+        const natIp = ((document.getElementById("livelogs-nat-ip") || {}).value || "").trim();
+        const dstIp = ((document.getElementById("livelogs-dst-ip") || {}).value || "").trim();
+        const port = ((document.getElementById("livelogs-port") || {}).value || "").trim();
+        const limit = (document.getElementById("livelogs-limit") || {}).value || "100";
+
+        if (routerIp) params.set("router_ip", routerIp);
+        if (srcIp) params.set("src_ip", srcIp);
+        if (natIp) params.set("nat_src_ip", natIp);
+        if (dstIp) params.set("dst_ip", dstIp);
+        if (port) params.set("port", port);
+        params.set("limit", limit);
+
+        const res = await fetch(`/api/v1/live-logs?${params.toString()}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const rows = data.rows || [];
+
+        const statusEl = document.getElementById("livelogs-status");
+        if (statusEl) {
+          statusEl.innerText = `${liveLogsPaused ? "Paused" : "Live"} • ${rows.length} rows (${data.query_time_ms || 0} ms)`;
+        }
+
+        if (!rows.length) {
+          tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-dim);">No matching NAT flows in the last 2 minutes</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = rows.map(r => {
+          const protoUpper = String(r.protocol || "").toUpperCase();
+          const protoCls = protoUpper === "TCP" ? "cyan" : (protoUpper === "UDP" ? "purple" : "green");
+          return `
+          <tr>
+            <td style="color: var(--text-dim); font-family: monospace;">${r.timestamp}</td>
+            <td><strong>${r.router_ip}</strong></td>
+            <td style="font-family: monospace;">${r.src_ip}:${r.src_port}</td>
+            <td style="font-family: monospace; color: var(--cyan);">${r.nat_src_ip}:${r.nat_src_port}</td>
+            <td style="font-family: monospace;">${r.dst_ip}:${r.dst_port}</td>
+            <td><span class="badge-tag ${protoCls}">${r.protocol}</span></td>
+          </tr>
+        `;
+        }).join("");
+      } catch (e) {
+        console.error("Live logs fetch failed:", e);
+      } finally {
+        liveLogsFetching = false;
+      }
     }
 
 
@@ -1396,6 +1557,16 @@ let authToken = localStorage.getItem("nat_ai_token");
 
         document.getElementById("health-last-updated").innerText = data.timestamp || new Date().toLocaleTimeString();
 
+        var v6Pane = document.getElementById("v6-subs-pane");
+        if (v6Pane && v6Pane.style.display !== "none" && typeof window.__v6LoadSubs === "function") {
+          window.__v6LoadSubs();
+        } else if (typeof window.__v4LoadTopDsts === "function") {
+          window.__v4LoadTopDsts();
+        }
+        if (typeof refreshIPv6KPIs === "function") {
+          refreshIPv6KPIs();
+        }
+
 
 
         // System Health
@@ -1431,16 +1602,40 @@ let authToken = localStorage.getItem("nat_ai_token");
 
 
         // Disk
-
         const disk = sys.disk || {};
+        const elDiskFree = document.getElementById("kpi-disk-free");
+        if (elDiskFree) elDiskFree.innerText = `${formatBytes(disk.root_free, 1)} Free`;
+        const elDiskBar = document.getElementById("kpi-disk-bar");
+        if (elDiskBar) elDiskBar.style.width = `${disk.root_pct || 2}%`;
+        const elDiskUsed = document.getElementById("kpi-disk-used");
+        if (elDiskUsed) elDiskUsed.innerText = `${formatBytes(disk.root_used, 1)} (${disk.root_pct}%)`;
+        const elDiskTotal = document.getElementById("kpi-disk-total");
+        if (elDiskTotal) elDiskTotal.innerText = formatBytes(disk.root_total, 1);
 
-        document.getElementById("kpi-disk-free").innerText = `${formatBytes(disk.root_free, 1)} Free`;
-
-        document.getElementById("kpi-disk-bar").style.width = `${disk.root_pct || 2}%`;
-
-        document.getElementById("kpi-disk-used").innerText = `${formatBytes(disk.root_used, 1)} (${disk.root_pct}%)`;
-
-        document.getElementById("kpi-disk-total").innerText = formatBytes(disk.root_total, 1);
+        // Disk I/O
+        const diskIo = sys.disk_io || {};
+        const elIoRate = document.getElementById("kpi-disk-io-rate");
+        if (elIoRate) {
+          const totMib = diskIo.total_mibs !== undefined ? diskIo.total_mibs : 0;
+          elIoRate.innerText = formatDiskSpeed(totMib);
+        }
+        const elIoBar = document.getElementById("kpi-disk-io-bar");
+        if (elIoBar) {
+          const w = Math.min(100, Math.max(3, (diskIo.total_mibs || 0) * 5));
+          elIoBar.style.width = `${w}%`;
+        }
+        const elIoRead = document.getElementById("kpi-disk-io-read");
+        if (elIoRead) {
+          const rMib = diskIo.read_mibs || 0;
+          const rIops = diskIo.read_iops || 0;
+          elIoRead.innerText = `${formatDiskSpeed(rMib)} (${rIops} IOPS)`;
+        }
+        const elIoWrite = document.getElementById("kpi-disk-io-write");
+        if (elIoWrite) {
+          const wMib = diskIo.write_mibs || 0;
+          const wIops = diskIo.write_iops || 0;
+          elIoWrite.innerText = `${formatDiskSpeed(wMib)} (${wIops} IOPS)`;
+        }
 
 
 
@@ -1481,23 +1676,39 @@ let authToken = localStorage.getItem("nat_ai_token");
 
         const protocols = ingest.protocols || [];
 
-        let tcpPct = 0, udpPct = 0;
+        const renderProtoSplit = (barId, v6BarId, pctId, protoObj) => {
+          const v4Pct = protoObj ? Number(protoObj.v4_pct ?? protoObj.pct ?? 0) : 0;
+          const v6Pct = protoObj ? Number(protoObj.v6_pct ?? 0) : 0;
+          const totPct = protoObj ? Number(protoObj.pct ?? (v4Pct + v6Pct)) : 0;
+          const v4Bar = document.getElementById(barId);
+          if (v4Bar) {
+            const track = v4Bar.parentElement;
+            if (track) {
+              track.style.display = "flex";
+              track.style.overflow = "hidden";
+              let v6Bar = document.getElementById(v6BarId);
+              if (!v6Bar) {
+                v6Bar = document.createElement("div");
+                v6Bar.id = v6BarId;
+                v6Bar.style.cssText = "height:100%;background:#7c3aed;transition:width 0.3s ease;";
+                track.appendChild(v6Bar);
+              }
+              v4Bar.style.background = "#2563eb";
+              v4Bar.style.borderRadius = "0";
+              v4Bar.style.width = `${Math.max(0, v4Pct)}%`;
+              v6Bar.style.width = `${Math.max(0, v6Pct)}%`;
+            }
+          }
+          const lbl = document.getElementById(pctId);
+          if (lbl) {
+            lbl.innerHTML = `${totPct}% <span style="font-weight:500;font-size:10.5px;margin-left:5px;"><span style="color:#2563eb;">v4 ${v4Pct}%</span> · <span style="color:#7c3aed;">v6 ${v6Pct}%</span></span>`;
+          }
+        };
 
-        protocols.forEach(p => {
-
-          if (p.protocol === "TCP") tcpPct = p.pct;
-
-          if (p.protocol === "UDP") udpPct = p.pct;
-
-        });
-
-        document.getElementById("proto-tcp-pct").innerText = `${tcpPct}%`;
-
-        document.getElementById("proto-tcp-bar").style.width = `${tcpPct}%`;
-
-        document.getElementById("proto-udp-pct").innerText = `${udpPct}%`;
-
-        document.getElementById("proto-udp-bar").style.width = `${udpPct}%`;
+        const tcpObj = protocols.find(p => p.protocol === "TCP");
+        const udpObj = protocols.find(p => p.protocol === "UDP");
+        renderProtoSplit("proto-tcp-bar", "proto-tcp-v6-bar", "proto-tcp-pct", tcpObj);
+        renderProtoSplit("proto-udp-bar", "proto-udp-v6-bar", "proto-udp-pct", udpObj);
 
 
 
@@ -1587,9 +1798,13 @@ let authToken = localStorage.getItem("nat_ai_token");
 
         const routers = ingest.routers || [];
 
+        populateLiveLogsRouters(routers);
+
         let rHtml = "";
 
         routers.forEach(r => {
+
+          const lastSeen = String(r.last_seen || "").replace("T", " ").replace(/(\.\d+)?([+-]\d{2}:?\d{2}|Z)?$/, "").trim();
 
           rHtml += `
 
@@ -1605,7 +1820,7 @@ let authToken = localStorage.getItem("nat_ai_token");
 
               <td>${r.nat_ips}</td>
 
-              <td style="color: var(--text-dim);">${r.last_seen}</td>
+              <td style="color: var(--text-dim);">${lastSeen}</td>
 
               <td><span class="badge-tag green">ACTIVE</span></td>
 
@@ -1665,7 +1880,10 @@ let authToken = localStorage.getItem("nat_ai_token");
 
         });
 
-        document.getElementById("tbody-private").innerHTML = pHtml || '<tr><td colspan="8">No subscribers recorded</td></tr>';
+        const tbodyPrivate = document.getElementById("tbody-private");
+        if (tbodyPrivate) {
+          tbodyPrivate.innerHTML = pHtml || '<tr><td colspan="8">No subscribers recorded</td></tr>';
+        }
 
 
 
@@ -1808,7 +2026,16 @@ let authToken = localStorage.getItem("nat_ai_token");
 
       let html = "";
 
-      filtered.forEach((s, idx) => {
+      const visibleSubs = window.__v4SubsShowAll ? filtered : filtered.slice(0, 10);
+      const subsSubEl = document.getElementById("subs-table-sub");
+      if (subsSubEl) {
+        subsSubEl.textContent = `Showing Top ${window.__v4SubsShowAll ? "100" : "10"} Most Active Subscribers`;
+      }
+      const subsMoreBtn = document.getElementById("v4s-subs-more-btn");
+      if (subsMoreBtn) {
+        subsMoreBtn.textContent = window.__v4SubsShowAll ? "Show Top 10" : "More (Top 100) →";
+      }
+      visibleSubs.forEach((s, idx) => {
 
         const isScanner = s.behavior.includes("SCANNER");
 
@@ -2219,6 +2446,10 @@ let authToken = localStorage.getItem("nat_ai_token");
 
     async function previewLogs(withRadius = false) {
 
+      if (typeof isExporterIPv6 === "function" && isExporterIPv6()) {
+        return previewIPv6Logs();
+      }
+
       const payload = getFilterPayload();
 
       payload.with_radius = Boolean(withRadius);
@@ -2380,6 +2611,10 @@ let authToken = localStorage.getItem("nat_ai_token");
 
 
     async function downloadLogs(format = 'xlsx', enriched = false) {
+
+      if (typeof isExporterIPv6 === "function" && isExporterIPv6()) {
+        return downloadIPv6Logs();
+      }
 
       const payload = getFilterPayload();
 
@@ -2746,26 +2981,19 @@ let authToken = localStorage.getItem("nat_ai_token");
 
       try {
 
-        const [scannersRes, fleetRes, configRes] = await Promise.all([
-
+        const [scannersRes, fleetRes, configRes, aiFeedRes] = await Promise.all([
           fetch("/api/v1/threats/scanners?minutes=15", {
-
             headers: { "Authorization": `Bearer ${authToken || localStorage.getItem('nat_ai_token')}` }
-
           }),
-
           fetch(`/api/v1/threats/fleet-list?router_id=${selectedThreatRouter}`, {
-
             headers: { "Authorization": `Bearer ${authToken || localStorage.getItem('nat_ai_token')}` }
-
           }),
-
           fetch("/api/v1/threats/config", {
-
             headers: { "Authorization": `Bearer ${authToken || localStorage.getItem('nat_ai_token')}` }
-
+          }),
+          fetch("/api/v1/threats/ai-feed", {
+            headers: { "Authorization": `Bearer ${authToken || localStorage.getItem('nat_ai_token')}` }
           })
-
         ]);
 
 
@@ -2812,9 +3040,22 @@ let authToken = localStorage.getItem("nat_ai_token");
 
 
 
-        renderThreatCandidates(scannersData.candidates || []);
+        let aiVerdicts = [];
+        if (aiFeedRes && aiFeedRes.ok) {
+          try {
+            const aiJson = await aiFeedRes.json();
+            if (aiJson && aiJson.data && Array.isArray(aiJson.data.verdicts)) {
+              aiVerdicts = aiJson.data.verdicts;
+            }
+          } catch (e) {}
+        }
+        renderThreatCandidates(scannersData.candidates || [], aiVerdicts);
 
         renderMikrotikEntries(fleetData.entries || []);
+
+        // Load Threat Whitelist
+        loadThreatWhitelist();
+        if (typeof loadQuarantineEntries === 'function') loadQuarantineEntries();
 
 
 
@@ -3367,97 +3608,124 @@ let authToken = localStorage.getItem("nat_ai_token");
 
 
 
-    function renderThreatCandidates(candidates) {
-
+    function renderThreatCandidates(candidates, aiVerdicts = []) {
       const tbody = document.getElementById("tbody-threat-candidates");
-
       const countEl = document.getElementById("threat-candidate-count");
 
-      countEl.innerText = `${candidates.length} detected targets in last 15m`;
+      // Prefer rich AI verdicts stream if available, otherwise heuristic candidates
+      const useAiStream = Array.isArray(aiVerdicts) && aiVerdicts.length > 0;
+      const displayItems = useAiStream ? aiVerdicts : candidates;
 
-
-
-      if (!candidates.length) {
-
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--text-dim); padding: 24px;">No active scanner or flood targets detected in last 15m.</td></tr>`;
-
-        return;
-
+      if (countEl) {
+        countEl.innerText = `${displayItems.length} evaluated clusters in live stream`;
       }
 
-
+      if (!displayItems.length) {
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: var(--text-dim); padding: 24px;">No active scanner or flood targets detected in last 15m.</td></tr>`;
+        return;
+      }
 
       let html = "";
+      displayItems.slice(0, 50).forEach(item => {
+        if (useAiStream) {
+          const target = item.target || "Unknown";
+          const attribution = item.service_attribution || item.threat_type || "General Internet";
+          const owner = item.asn_network_owner || "External ISP";
+          const nature = item.traffic_nature || "Internet Traffic";
+          const flows = (item.total_flows || 0).toLocaleString();
+          const subs = item.distinct_subscribers || 1;
+          const hosts = item.distinct_host_ips || 1;
+          const action = (item.action || "MONITOR").toUpperCase();
+          const conf = Math.round((item.confidence || 0.8) * 100);
+          const rationale = item.rationale || "";
+          const targetType = item.target_type || (target.endsWith("/32") ? "SINGLE_IP_32" : (target.endsWith("/24") ? "SUBNET_24" : "SINGLE_IP_32"));
+          const isSubnet = targetType === "SUBNET_24" || target.endsWith("/24");
 
-      candidates.slice(0, 50).forEach(c => {
+          let targetBadge = "";
+          if (isSubnet) {
+            targetBadge = `<span class="badge-tag red" style="font-size: 10px; margin-left: 6px; padding: 1px 6px;" title="Multi-host attack: ${hosts} hosts aggregated">/24 Botnet (${hosts}h)</span>`;
+          } else {
+            targetBadge = `<span class="badge-tag cyan" style="font-size: 10px; margin-left: 6px; padding: 1px 6px;" title="Single IP /32 enforcement (zero neighbor collateral damage)">/32 Single Host</span>`;
+          }
 
-        const isBlocked = c.is_blocked_in_mikrotik;
+          let verdictBadge = "";
+          if (action === "BLOCK") {
+            verdictBadge = `<span class="badge-tag red" title="${rationale.replace(/"/g, '&quot;')}">🛑 BLOCK (${conf}%)</span>`;
+          } else if (action === "SUGGEST_WHITELIST") {
+            verdictBadge = `<span class="badge-tag green" title="${rationale.replace(/"/g, '&quot;')}">🔰 WHITELIST (${conf}%)</span>`;
+          } else if (action === "ALLOW") {
+            verdictBadge = `<span class="badge-tag green" title="${rationale.replace(/"/g, '&quot;')}">✅ ALLOW (${conf}%)</span>`;
+          } else {
+            verdictBadge = `<span class="badge-tag warning" title="${rationale.replace(/"/g, '&quot;')}">👁️ MONITOR (${conf}%)</span>`;
+          }
 
-        const statusBadge = isBlocked 
+          const natureBadge = `<span class="badge-tag" style="background: rgba(99, 102, 241, 0.15); color: #818cf8; border: 1px solid rgba(99, 102, 241, 0.3); font-size: 11px;">${nature}</span>`;
 
-          ? `<span class="badge-tag green">&#10003; BLOCKED</span>`
+          const cleanTarget = target.split("/")[0];
+          const wlBtn = `<button class="btn btn-secondary" style="padding: 3px 7px; font-size: 10px;" onclick="openAddWhitelistModal('${target}', 'Camera / Cloud IoT', '${attribution.replace(/'/g, "\\'")} (${owner.replace(/'/g, "\\'")})')">+ Whitelist</button>`;
+          const drillBtn = `<button class="btn btn-secondary" style="padding: 3px 7px; font-size: 10px;" onclick="drilldownForensics('${cleanTarget}')">&#128269; Forensics</button>`;
+          const blockBtn = (action === "BLOCK")
+            ? `<button class="btn btn-primary" style="padding: 3px 8px; font-size: 10px;" onclick="blockSingleIp('${target}', '${attribution.replace(/'/g, "\\'")}')">🛡️ Block ${isSubnet ? '/24' : '/32'}</button>`
+            : "";
 
-          : `<span class="badge-tag danger">&#9888; UNBLOCKED</span>`;
+          html += `
+            <tr title="${rationale.replace(/"/g, '&quot;')}">
+              <td><strong style="color: var(--text-main); font-family: 'JetBrains Mono', monospace;">${target}</strong>${targetBadge}</td>
+              <td><span style="color: #60a5fa; font-weight: 600;">${attribution}</span></td>
+              <td><span style="color: var(--text-dim); font-size: 11px;">${owner}</span></td>
+              <td>${natureBadge}</td>
+              <td style="color: var(--cyan); font-weight: 600;">${flows} flows</td>
+              <td>${subs} subs</td>
+              <td>${verdictBadge}</td>
+              <td><div style="display: flex; gap: 4px; justify-content: flex-end;">${wlBtn} ${blockBtn} ${drillBtn}</div></td>
+            </tr>
+          `;
+        } else {
+          // Fallback heuristic rendering
+          const isBlocked = item.is_blocked_in_mikrotik;
+          const statusBadge = isBlocked 
+            ? `<span class="badge-tag green">&#10003; BLOCKED</span>`
+            : `<span class="badge-tag danger">&#9888; UNBLOCKED</span>`;
+          const typeBadge = (item.threat_type === "UDP_PORT_SWEEP")
+            ? `<span class="badge-tag red">UDP SWEEP</span>`
+            : (item.threat_type === "VERTICAL_PORT_SCAN" ? `<span class="badge-tag purple">PORT SCAN</span>` : `<span class="badge-tag orange">FLOOD</span>`);
+          const blockBtn = isBlocked 
+            ? `<button class="btn btn-secondary" style="padding: 3px 7px; font-size: 10px; opacity: 0.6;" disabled>Blocked</button>`
+            : `<button class="btn btn-primary" style="padding: 3px 8px; font-size: 10px;" onclick="blockSingleIp('${item.dst_ip}/32', '${item.threat_type}')">+ Block (/32)</button>`;
+          const drillBtn = `<button class="btn btn-secondary" style="padding: 3px 7px; font-size: 10px;" onclick="drilldownForensics('${item.dst_ip}')">&#128269; Forensics</button>`;
 
-
-
-        const typeBadge = (c.threat_type === "UDP_PORT_SWEEP")
-
-          ? `<span class="badge-tag red">UDP SWEEP</span>`
-
-          : (c.threat_type === "VERTICAL_PORT_SCAN" ? `<span class="badge-tag purple">PORT SCAN</span>` : `<span class="badge-tag orange">FLOOD</span>`);
-
-
-
-        const blockBtn = isBlocked 
-
-          ? `<button class="btn btn-secondary" style="padding: 3px 7px; font-size: 10px; opacity: 0.6;" disabled>Blocked</button>`
-
-          : `<button class="btn btn-primary" style="padding: 3px 8px; font-size: 10px;" onclick="blockSingleIp('${c.dst_ip}', '${c.threat_type}')">+ Block</button>`;
-
-
-
-        const drillBtn = `<button class="btn btn-secondary" style="padding: 3px 7px; font-size: 10px;" onclick="drilldownForensics('${c.dst_ip}')">&#128269; Forensics</button>`;
-
-
-
-        html += `
-
-          <tr>
-
-            <td><strong style="color: var(--text-main); font-family: 'JetBrains Mono', monospace;">${c.dst_ip}</strong></td>
-
-            <td>${typeBadge}</td>
-
-            <td style="color: var(--cyan); font-weight: 600;">${c.distinct_ports.toLocaleString()} ports</td>
-
-            <td>${c.total_flows.toLocaleString()} flows</td>
-
-            <td>${c.subscriber_count} subs</td>
-
-            <td>${statusBadge}</td>
-
-            <td><div style="display: flex; gap: 4px;">${blockBtn} ${drillBtn}</div></td>
-
-          </tr>
-
-        `;
-
+          html += `
+            <tr>
+              <td><strong style="color: var(--text-main); font-family: 'JetBrains Mono', monospace;">${item.dst_ip}</strong><span class="badge-tag cyan" style="font-size: 10px; margin-left: 6px; padding: 1px 6px;">/32</span></td>
+              <td><span style="color: var(--text-dim);">${item.threat_type || 'Unknown'}</span></td>
+              <td><span style="color: var(--text-dim); font-size: 11px;">External ISP</span></td>
+              <td>${typeBadge}</td>
+              <td>${item.total_flows.toLocaleString()} flows</td>
+              <td>${item.subscriber_count} subs</td>
+              <td>${statusBadge}</td>
+              <td><div style="display: flex; gap: 4px; justify-content: flex-end;">${blockBtn} ${drillBtn}</div></td>
+            </tr>
+          `;
+        }
       });
-
       tbody.innerHTML = html;
-
     }
 
+    let currentRawMikrotikEntries = [];
 
-
-    function renderMikrotikEntries(entries) {
-
+    function renderMikrotikEntries(entries, isFilter = false) {
+      if (!isFilter) {
+        currentRawMikrotikEntries = entries || [];
+      }
       const tbody = document.getElementById("tbody-mikrotik-entries");
-
       const countEl = document.getElementById("mikrotik-list-count");
+      const modalCountEl = document.getElementById("modal-blocklist-count");
+      const topBadge = document.getElementById("top-blocklist-badge");
 
-      countEl.innerText = `${entries.length} active dropped rules`;
+      const totalCount = (entries || []).length;
+      if (countEl) countEl.innerText = `${totalCount} active dropped rules`;
+      if (modalCountEl) modalCountEl.innerText = `${totalCount} Rules`;
+      if (topBadge && !isFilter) topBadge.innerText = totalCount;
 
 
 
@@ -3768,10 +4036,305 @@ let authToken = localStorage.getItem("nat_ai_token");
     }
 
     async function blockSingleIp(ip, threatType) {
-      openAddAddressModal(ip, `Manual block: ${threatType || 'Threat'}`, selectedThreatRouter);
+      const formattedIp = (ip && !ip.includes('/')) ? `${ip}/32` : ip;
+      openAddAddressModal(formattedIp, `Manual block: ${threatType || 'Threat'}`, selectedThreatRouter);
     }
 
-        function editRouterNode(routerId) {
+    // ==========================================
+    // THREAT SHIELD WHITELIST / BYPASS ENGINE UI
+    // ==========================================
+    let currentWhitelistEntries = [];
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function openAddWhitelistModal(target, category, description) {
+      const targetInput = document.getElementById("add-wl-target");
+      if (targetInput) targetInput.value = target || "";
+      const catInput = document.getElementById("add-wl-category");
+      if (catInput) {
+        if (category) catInput.value = category;
+        else catInput.value = "Camera & IoT";
+      }
+      const descInput = document.getElementById("add-wl-description");
+      if (descInput) descInput.value = description || "";
+      const statusEl = document.getElementById("add-wl-status");
+      if (statusEl) {
+        statusEl.style.display = "none";
+        statusEl.innerText = "";
+      }
+      const modal = document.getElementById("modal-add-whitelist");
+      if (modal) modal.style.display = "flex";
+      if (targetInput) targetInput.focus();
+    }
+
+    function closeAddWhitelistModal() {
+      const modal = document.getElementById("modal-add-whitelist");
+      if (modal) modal.style.display = "none";
+    }
+
+    async function submitAddWhitelist() {
+      const targetInput = document.getElementById("add-wl-target");
+      const categoryInput = document.getElementById("add-wl-category");
+      const descInput = document.getElementById("add-wl-description");
+      const statusEl = document.getElementById("add-wl-status");
+      const btn = document.getElementById("btn-submit-add-whitelist");
+
+      const target = targetInput ? targetInput.value.trim() : "";
+      const category = categoryInput ? categoryInput.value : "General";
+      const description = descInput ? descInput.value.trim() : "";
+
+      if (!target) {
+        if (statusEl) {
+          statusEl.style.display = "block";
+          statusEl.style.background = "rgba(239, 68, 68, 0.15)";
+          statusEl.style.color = "var(--danger)";
+          statusEl.innerText = "Target IP or CIDR prefix is required.";
+        }
+        return;
+      }
+
+      if (btn) {
+        btn.disabled = true;
+        btn.innerText = "Adding...";
+      }
+      if (statusEl) statusEl.style.display = "none";
+
+      try {
+        const token = authToken || localStorage.getItem('nat_ai_token');
+        const res = await fetch("/api/v1/threats/whitelist", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${token}`
+          },
+          body: JSON.stringify({ target, category, description })
+        });
+        const data = await res.json();
+        if (res.ok && data.status === "ok") {
+          if (statusEl) {
+            statusEl.style.display = "block";
+            statusEl.style.background = "rgba(34, 197, 94, 0.15)";
+            statusEl.style.color = "var(--success)";
+            statusEl.innerText = data.message || `Successfully added ${target} to whitelist`;
+          }
+          setTimeout(() => {
+            closeAddWhitelistModal();
+            loadThreatWhitelist();
+          }, 600);
+        } else {
+          throw new Error(data.detail || data.message || "Failed to add whitelist entry");
+        }
+      } catch (err) {
+        if (statusEl) {
+          statusEl.style.display = "block";
+          statusEl.style.background = "rgba(239, 68, 68, 0.15)";
+          statusEl.style.color = "var(--danger)";
+          statusEl.innerText = `Error: ${err.message}`;
+        }
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = "🛡️ Add to Whitelist";
+        }
+      }
+    }
+
+    async function loadThreatWhitelist() {
+      const tbody = document.getElementById("tbody-threat-whitelist");
+      const badge = document.getElementById("whitelist-count-badge");
+      if (!tbody) return;
+
+      try {
+        const token = authToken || localStorage.getItem('nat_ai_token');
+        const res = await fetch("/api/v1/threats/whitelist", {
+          headers: {
+            "Authorization": `Bearer ${token}`
+          }
+        });
+        if (res.status === 401) {
+          logout();
+          return;
+        }
+        const data = await res.json();
+        if (res.ok && data.status === "ok" && data.whitelist) {
+          const wl = data.whitelist;
+          const entriesDict = wl.entries || {};
+          currentWhitelistEntries = Object.values(entriesDict);
+          renderThreatWhitelist(currentWhitelistEntries);
+          if (badge) {
+            badge.innerText = `${currentWhitelistEntries.length} Prefixes`;
+          }
+          const topWlBadge = document.getElementById("top-whitelist-badge");
+          if (topWlBadge) {
+            topWlBadge.innerText = currentWhitelistEntries.length;
+          }
+        } else {
+          tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--danger); padding: 20px;">Failed to load whitelist: ${escapeHtml(data.detail || data.message || 'Unknown error')}</td></tr>`;
+        }
+      } catch (err) {
+        console.error("Failed to load threat whitelist:", err);
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--danger); padding: 20px;">Failed to load whitelist: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    function renderThreatWhitelist(entries) {
+      const tbody = document.getElementById("tbody-threat-whitelist");
+      if (!tbody) return;
+
+      if (!entries || entries.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--text-dim); padding: 30px;">No whitelisted prefixes found. Click "Add Whitelist Prefix" to protect critical subnets.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = entries.map(entry => {
+        const target = escapeHtml(entry.target || "");
+        const desc = escapeHtml(entry.description || "—");
+        const category = escapeHtml(entry.category || "General");
+        const asn = escapeHtml(entry.asn ? `${entry.asn} ${entry.as_name || ''}`.trim() : "—");
+        const createdAt = escapeHtml(entry.created_at || "—");
+
+        let badgeColor = "var(--primary)";
+        if (category.toLowerCase().includes("camera")) badgeColor = "var(--warning)";
+        else if (category.toLowerCase().includes("cloud")) badgeColor = "var(--info, #38bdf8)";
+        else if (category.toLowerCase().includes("social")) badgeColor = "var(--purple, #a855f7)";
+        else if (category.toLowerCase().includes("peering")) badgeColor = "var(--success)";
+        else if (category.toLowerCase().includes("protected")) badgeColor = "var(--primary)";
+
+        return `<tr>
+          <td>
+            <div style="font-family: var(--font-mono, monospace); font-weight: 600; color: var(--text-main); font-size: 12.5px;">${target}</div>
+          </td>
+          <td>
+            <div style="font-weight: 500; color: var(--text-main);">${desc}</div>
+          </td>
+          <td>
+            <span class="badge-tag" style="background: rgba(255,255,255,0.06); color: ${badgeColor}; border: 1px solid ${badgeColor}; font-size: 10.5px; padding: 2px 7px;">${category}</span>
+          </td>
+          <td>
+            <div style="font-size: 11px; color: var(--text-dim); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${asn}">${asn}</div>
+          </td>
+          <td>
+            <div style="font-size: 11px; color: var(--text-muted);">${createdAt}</div>
+          </td>
+          <td style="text-align: right;">
+            ${entry.is_protected_service 
+              ? `<span class="badge-tag" style="background: rgba(56, 189, 248, 0.1); color: var(--primary); font-size: 10.5px; padding: 2px 7px; border: 1px solid rgba(56, 189, 248, 0.3);">Core Protected</span>`
+              : `<button class="btn-action secondary" onclick="removeThreatWhitelistEntry('${entry.target}')" style="padding: 3px 8px; font-size: 11px; color: var(--danger); border-color: rgba(239, 68, 68, 0.4);" title="Remove from whitelist">Remove</button>`
+            }
+          </td>
+        </tr>`;
+      }).join("");
+    }
+
+    function filterThreatWhitelist() {
+      const searchInput = document.getElementById("search-threat-whitelist");
+      if (!searchInput) return;
+      const query = searchInput.value.toLowerCase().trim();
+      if (!query) {
+        renderThreatWhitelist(currentWhitelistEntries);
+        return;
+      }
+      const filtered = currentWhitelistEntries.filter(e => {
+        const target = (e.target || "").toLowerCase();
+        const desc = (e.description || "").toLowerCase();
+        const cat = (e.category || "").toLowerCase();
+        const asn = (e.asn || "").toLowerCase();
+        const asName = (e.as_name || "").toLowerCase();
+        return target.includes(query) || desc.includes(query) || cat.includes(query) || asn.includes(query) || asName.includes(query);
+      });
+      renderThreatWhitelist(filtered);
+    }
+
+    async function removeThreatWhitelistEntry(target) {
+      if (!confirm(`Are you sure you want to remove ${target} from the Threat Shield Whitelist?\n\nOnce removed, Threat Shield and Gemini AI will resume monitoring and may flag this subnet if suspicious flows occur.`)) {
+        return;
+      }
+
+      try {
+        const token = authToken || localStorage.getItem('nat_ai_token');
+        const res = await fetch(`/api/v1/threats/whitelist/${encodeURIComponent(target)}`, {
+          method: "DELETE",
+          headers: {
+            "Authorization": `Bearer ${token}`
+          }
+        });
+        const data = await res.json();
+        if (res.ok && data.status === "ok") {
+          loadThreatWhitelist();
+        } else {
+          alert(`Failed to remove: ${data.detail || data.message || "Unknown error"}`);
+        }
+      } catch (err) {
+        alert(`Error removing entry: ${err.message}`);
+      }
+    }
+
+    window.openAddWhitelistModal = openAddWhitelistModal;
+    window.closeAddWhitelistModal = closeAddWhitelistModal;
+    window.submitAddWhitelist = submitAddWhitelist;
+    window.loadThreatWhitelist = loadThreatWhitelist;
+    window.renderThreatWhitelist = renderThreatWhitelist;
+    window.filterThreatWhitelist = filterThreatWhitelist;
+    window.removeThreatWhitelistEntry = removeThreatWhitelistEntry;
+
+    function openActiveBlocklistModal() {
+      const modal = document.getElementById("modal-view-blocklist");
+      if (modal) modal.style.display = "flex";
+      const input = document.getElementById("search-active-blocklist");
+      if (input) input.focus();
+    }
+
+    function closeActiveBlocklistModal() {
+      const modal = document.getElementById("modal-view-blocklist");
+      if (modal) modal.style.display = "none";
+    }
+
+    function filterActiveBlocklist() {
+      const input = document.getElementById("search-active-blocklist");
+      if (!input) return;
+      const q = input.value.toLowerCase().trim();
+      if (!q) {
+        renderMikrotikEntries(currentRawMikrotikEntries, true);
+        return;
+      }
+      const filtered = (currentRawMikrotikEntries || []).filter(item => {
+        const addr = (item.address || "").toLowerCase();
+        const comment = (item.comment || item.list || "").toLowerCase();
+        const rip = (item.router_ip || "").toLowerCase();
+        const vendor = (item.vendor || "").toLowerCase();
+        return addr.includes(q) || comment.includes(q) || rip.includes(q) || vendor.includes(q);
+      });
+      renderMikrotikEntries(filtered, true);
+    }
+
+    function openViewWhitelistModal() {
+      const modal = document.getElementById("modal-view-whitelist");
+      if (modal) modal.style.display = "flex";
+      loadThreatWhitelist();
+      const input = document.getElementById("search-threat-whitelist");
+      if (input) input.focus();
+    }
+
+    function closeViewWhitelistModal() {
+      const modal = document.getElementById("modal-view-whitelist");
+      if (modal) modal.style.display = "none";
+    }
+
+    window.openActiveBlocklistModal = openActiveBlocklistModal;
+    window.closeActiveBlocklistModal = closeActiveBlocklistModal;
+    window.filterActiveBlocklist = filterActiveBlocklist;
+    window.openViewWhitelistModal = openViewWhitelistModal;
+    window.closeViewWhitelistModal = closeViewWhitelistModal;
+
+    function editRouterNode(routerId) {
       const r = currentRouterFleet.find(item => item.router_id === routerId);
       if (!r) return;
       document.getElementById("router-form-title").innerHTML = `✎ Edit Router Node: <strong>${r.name}</strong>`;
@@ -4790,7 +5353,6 @@ let authToken = localStorage.getItem("nat_ai_token");
         }
 
         tbody.innerHTML = routers.map(r => {
-          const routerIp = r.router_ip || r.ip || "";
           const isOnline = r.status === "online" || r.status === "active";
           const statusBadge = isOnline ? '<span class="badge-tag green">Online</span>' : '<span class="badge-tag danger">Offline</span>';
           const syncBadge = r.sync_enabled !== false ? '<span class="badge-tag green" style="font-size:9px; padding:2px 5px;">SYNC ON</span>' : '<span class="badge-tag" style="background:rgba(255,255,255,0.06); color:var(--text-dim); font-size:9px; padding:2px 5px;">SYNC OFF</span>';
@@ -4806,7 +5368,7 @@ let authToken = localStorage.getItem("nat_ai_token");
             <tr>
               <td>
                 <strong style="color:var(--text-bright); font-size:13px;">${routerDisplayName}</strong><br>
-                <span style="color:var(--text-dim); font-size:11px; font-family:monospace;">${routerIp}</span>
+                <span style="color:var(--text-dim); font-size:11px; font-family:monospace;">${r.router_ip}</span>
               </td>
               <td><span class="${vendorBadgeClass}">${vendorTag.toUpperCase()}</span></td>
               <td><code>${r.port || 22}</code></td>
@@ -4815,9 +5377,9 @@ let authToken = localStorage.getItem("nat_ai_token");
               <td>${syncBadge}</td>
               <td>${statusBadge}</td>
               <td style="text-align:right; white-space:nowrap;">
-                <button class="btn-refresh" onclick="testRouterConnection('${routerIp}')" style="padding:3px 8px; font-size:11px;" title="Test Live SSH">&#9889; Test</button>
-                <button class="btn-refresh" onclick="editRouterEntry('${routerIp}', '${escape(r.name || '')}', '${r.vendor || 'mikrotik'}', ${r.port || 22}, '${r.username || 'natlog'}', '${r.address_list || 'scanner'}', ${r.sync_enabled !== false})" style="padding:3px 7px; font-size:11px;" title="Edit Router">&#9998;</button>
-                <button class="btn-refresh" onclick="deleteRouterEntry('${routerIp}')" style="color:#f87171; padding:3px 7px; font-size:11px;" title="Delete Router">&#128465;</button>
+                <button class="btn-refresh" onclick="testRouterConnection('${r.router_ip}')" style="padding:3px 8px; font-size:11px;" title="Test Live SSH">&#9889; Test</button>
+                <button class="btn-refresh" onclick="editRouterEntry('${r.router_ip}', '${escape(r.name || '')}', '${r.vendor || 'mikrotik'}', ${r.port || 22}, '${r.username || 'natlog'}', '${r.address_list || 'scanner'}', ${r.sync_enabled !== false})" style="padding:3px 7px; font-size:11px;" title="Edit Router">&#9998;</button>
+                <button class="btn-refresh" onclick="deleteRouterEntry('${r.router_ip}')" style="color:#f87171; padding:3px 7px; font-size:11px;" title="Delete Router">&#128465;</button>
               </td>
             </tr>
           `;
@@ -5175,3 +5737,492 @@ let authToken = localStorage.getItem("nat_ai_token");
     window.loadDiscordSettings = loadDiscordSettings;
     window.saveDiscordSettings = saveDiscordSettings;
     window.testDiscordWebhookFromForm = testDiscordWebhookFromForm;
+
+
+// === Dual-Stack IPv4 / IPv6 Telemetry, Live Logs, Subscribers & Forensics ===
+    let v6LogsOffset = 0;
+    let v6LiveTimer = null;
+    let v6LivePaused = false;
+    let v6DstLimit = 10;
+    let v4DstLimit = 10;
+    let cachedV6Dsts = [];
+    let cachedV4Dsts = [];
+    let v6DstSort = { col: "distinct_ports", dir: "desc" };
+    let v4DstSort = { col: "distinct_ports", dir: "desc" };
+    window.__v4SubsShowAll = false;
+
+    function v6Esc(s) {
+      return String(s == null ? "" : s).replace(/[&<>"']/g, function (m) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m];
+      });
+    }
+    function fmtN(n) { return Number(n || 0).toLocaleString(); }
+    function fmtRows(n) {
+      const v = Number(n || 0);
+      if (v >= 1e9) return (v / 1e9).toFixed(2) + "B";
+      if (v >= 1e6) return (v / 1e6).toFixed(2) + "M";
+      if (v >= 1e3) return (v / 1e3).toFixed(2) + "K";
+      return String(v);
+    }
+    function fmtB(b) {
+      const n = Number(b || 0);
+      if (n < 1024) return n + " B";
+      const u = ["KB", "MB", "GB", "TB"];
+      let v = n / 1024, i = 0;
+      while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+      return v.toFixed(v >= 10 ? 1 : 2) + " " + u[i];
+    }
+    function setT(id, val) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = val;
+    }
+    function hasToken() {
+      return Boolean(localStorage.getItem("nat_ai_token"));
+    }
+
+    async function refreshIPv6KPIs() {
+      if (!hasToken()) return;
+      try {
+        const r = await fetch("/api/v1/ipv6/summary");
+        if (!r.ok) return;
+        const d = await r.json();
+        setT("kpi-v4-eps", "~" + fmtN(d.ipv4.eps_60s) + " eps");
+        setT("kpi-v6-eps", "~" + fmtN(d.ipv6.eps_60s) + " eps");
+        setT("kpi-v4-logs", fmtRows(d.ipv4.total_rows));
+        setT("kpi-v6-logs", fmtRows(d.ipv6.total_rows));
+        setT("kpi-v6-prefixes", fmtN(d.ipv6.active_prefixes_1h) + " Subs");
+        setT("kpi-v6-nodes", fmtN(d.ipv6.active_routers_1h || 0) + " Node" + ((d.ipv6.active_routers_1h || 0) === 1 ? "" : "s"));
+        setT("kpi-v6-bpr", (d.ipv6.bytes_per_row || 0) + " B/row");
+        renderComparisonCard(d);
+      } catch (e) {
+        // silent during login screen
+      }
+    }
+
+    function renderComparisonCard(d) {
+      const tbody = document.getElementById("v4-v6-compare-tbody");
+      if (!tbody) return;
+      const v4 = d.ipv4 || {}, v6 = d.ipv6 || {}, c = d.combined || {};
+      const totRows = Number(c.total_rows || 0) || 1;
+      const totDisk = Number(v4.bytes_on_disk || 0) + Number(v6.bytes_on_disk || 0);
+      const totEps = Number(c.eps_60s || 0) || 1;
+      const subPct = Number(v4.active_subs_1h || 0) ? ((Number(v6.active_prefixes_1h || 0) / Number(v4.active_subs_1h)) * 100).toFixed(1) + "% v6 ratio" : "—";
+      const epsPct = ((Number(v6.eps_60s || 0) / totEps) * 100).toFixed(1) + "% v6";
+      const rowPct = ((Number(v6.total_rows || 0) / totRows) * 100).toFixed(3) + "% v6";
+
+      tbody.innerHTML = [
+        ["Total Stored Logs", fmtRows(v4.total_rows) + " rows", fmtRows(v6.total_rows) + " rows", fmtRows(c.total_rows) + " rows · " + rowPct],
+        ["Disk Size (Compressed)", fmtB(v4.bytes_on_disk), fmtB(v6.bytes_on_disk), fmtB(totDisk)],
+        ["Footprint (Bytes / Row)", (v4.bytes_per_row || 0) + " B/row", (v6.bytes_per_row || 0) + " B/row", (v6.bytes_per_row < v4.bytes_per_row ? "IPv6 smaller" : "IPv4 smaller")],
+        ["Live Rate (60s EPS)", "~" + fmtN(v4.eps_60s) + " eps", "~" + fmtN(v6.eps_60s) + " eps", "~" + fmtN(c.eps_60s) + " eps · " + epsPct],
+        ["Active Routers (1h)", fmtN(v4.active_routers_1h) + " Nodes", fmtN(v6.active_routers_1h) + " Node" + (v6.active_routers_1h === 1 ? "" : "s"), fmtN(c.active_routers_1h) + " Nodes"],
+        ["Active Subscribers (1h)", fmtN(v4.active_subs_1h) + " Subs", fmtN(v6.active_prefixes_1h) + " Subs", subPct]
+      ].map(function (r) {
+        return "<tr>" +
+          '<td style="font-weight:600;">' + r[0] + "</td>" +
+          '<td class="v6-mono">' + r[1] + "</td>" +
+          '<td class="v6-mono">' + r[2] + "</td>" +
+          '<td class="v6-mono" style="color:var(--text-muted);">' + r[3] + "</td>" +
+          "</tr>";
+      }).join("");
+    }
+
+    function v6LogsParams(withPaging) {
+      const p = new URLSearchParams();
+      const rtr = document.getElementById("v6l-rtr");
+      const src = document.getElementById("v6l-src");
+      const dst = document.getElementById("v6l-dst");
+      const dp = document.getElementById("v6l-dport");
+      const lim = document.getElementById("v6l-limit");
+      if (rtr && rtr.value.trim()) p.set("router_ip", rtr.value.trim());
+      if (src && src.value.trim()) p.set("src_ip", src.value.trim());
+      if (dst && dst.value.trim()) p.set("dst_ip", dst.value.trim());
+      if (dp && dp.value.trim()) p.set("dst_port", dp.value.trim());
+      p.set("window_minutes", "60");
+      if (withPaging) {
+        p.set("limit", lim ? lim.value : "100");
+        p.set("offset", v6LogsOffset);
+      }
+      return p;
+    }
+
+    function startV6LivePoller() {
+      stopV6LivePoller();
+      const sel = document.getElementById("v6l-interval");
+      const ms = sel ? parseInt(sel.value, 10) || 3000 : 3000;
+      v6LiveTimer = setInterval(function () {
+        const pane = document.getElementById("v6-livelogs-pane");
+        if (!v6LivePaused && pane && pane.style.display !== "none") {
+          loadV6Logs();
+        }
+      }, ms);
+    }
+
+    function stopV6LivePoller() {
+      if (v6LiveTimer) { clearInterval(v6LiveTimer); v6LiveTimer = null; }
+    }
+
+    function toggleV6LiveLogsPause() {
+      v6LivePaused = !v6LivePaused;
+      const btn = document.getElementById("v6l-pause-btn");
+      if (btn) btn.innerHTML = v6LivePaused ? "&#9654; Resume" : "&#9208; Pause";
+      if (!v6LivePaused) loadV6Logs();
+    }
+
+    function switchLiveLogsStack(stack) {
+      const btnV4 = document.getElementById("btn-ll-v4");
+      const btnV6 = document.getElementById("btn-ll-v6");
+      const v4Wrap = document.getElementById("v4-livelogs-native");
+      const v6Wrap = document.getElementById("v6-livelogs-pane");
+      if (stack === "v6") {
+        if (btnV6) btnV6.classList.add("active");
+        if (btnV4) btnV4.classList.remove("active");
+        if (v4Wrap) v4Wrap.style.display = "none";
+        if (v6Wrap) v6Wrap.style.display = "block";
+        v6LogsOffset = 0;
+        loadV6Logs();
+        startV6LivePoller();
+      } else {
+        if (btnV4) btnV4.classList.add("active");
+        if (btnV6) btnV6.classList.remove("active");
+        if (v4Wrap) v4Wrap.style.display = "";
+        if (v6Wrap) v6Wrap.style.display = "none";
+        stopV6LivePoller();
+      }
+    }
+
+    async function loadV6Logs() {
+      const body = document.getElementById("v6l-body");
+      if (!body || !hasToken()) return;
+      try {
+        const r = await fetch("/api/v1/ipv6/logs?" + v6LogsParams(true).toString());
+        const d = await r.json();
+        if (!r.ok) {
+          body.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--danger);">' + v6Esc(d.detail || "Error") + "</td></tr>";
+          return;
+        }
+        setT("v6l-status", "Showing " + (d.rows ? d.rows.length : 0) + " live rows · " + new Date().toLocaleTimeString());
+        body.innerHTML = (d.rows || []).length
+          ? d.rows.map(function (x) {
+              const srcStr = "[" + x.src_ip + "]:" + x.src_port;
+              const dstStr = "[" + x.dst_ip + "]:" + x.dst_port;
+              const tsShort = String(x.timestamp || "").split(".")[0];
+              const cls = x.protocol === "TCP" ? "cyan" : x.protocol === "UDP" ? "purple" : "green";
+              return "<tr>" +
+                '<td class="v6-mono" style="color:var(--text-dim);font-size:11.5px;">' + v6Esc(tsShort) + "</td>" +
+                '<td class="v6-mono" style="font-weight:600;">' + v6Esc(x.router_ip) + "</td>" +
+                '<td class="v6-mono v6-click" onclick="document.getElementById(\'v6l-src\').value=\'' + v6Esc(x.src_ip) + '\';window.__v6LoadLogs(0)">' + v6Esc(srcStr) + "</td>" +
+                '<td class="v6-mono" style="color:var(--text-dim);">—</td>' +
+                '<td class="v6-mono v6-click" onclick="document.getElementById(\'v6l-dst\').value=\'' + v6Esc(x.dst_ip) + '\';window.__v6LoadLogs(0)">' + v6Esc(dstStr) + "</td>" +
+                '<td><span class="badge-tag ' + cls + '">' + v6Esc(x.protocol) + "</span></td>" +
+                "</tr>";
+            }).join("")
+          : '<tr><td colspan="6" style="text-align:center;color:var(--text-dim);">No matching IPv6 flows.</td></tr>';
+      } catch (e) { console.error(e); }
+    }
+    window.__v6LoadLogs = function (offset) { if (offset !== undefined) v6LogsOffset = offset; loadV6Logs(); };
+
+    function sortDstRows(rows, sortState) {
+      const list = (rows || []).slice();
+      const col = sortState.col;
+      const mul = sortState.dir === "asc" ? 1 : -1;
+      list.sort(function (a, b) {
+        if (col === "dst_ip") {
+          return mul * String(a.dst_ip || "").localeCompare(String(b.dst_ip || ""), undefined, { numeric: true });
+        }
+        if (col === "asn") {
+          const sa = (String(a.asn || "") + " " + String(a.org || "")).trim();
+          const sb = (String(b.asn || "") + " " + String(b.org || "")).trim();
+          return mul * sa.localeCompare(sb);
+        }
+        return mul * ((Number(a[col]) || 0) - (Number(b[col]) || 0));
+      });
+      return list;
+    }
+
+    function renderDstTable(tbodyId, rows, sortState, emptyMsg, iconPrefix) {
+      const body = document.getElementById(tbodyId);
+      if (!body) return;
+      ["dst_ip", "asn", "flows", "unique_subs", "distinct_ports"].forEach(function (c) {
+        const el = document.getElementById(iconPrefix + "-" + c);
+        if (!el) return;
+        el.innerHTML = sortState.col === c ? (sortState.dir === "desc" ? " &#9660;" : " &#9650;") : " &#8693;";
+      });
+      const sorted = sortDstRows(rows, sortState);
+      body.innerHTML = sorted.length
+        ? sorted.map(function (x, i) {
+            const asnTxt = x.asn ? ('<span class="badge-tag cyan" style="margin-right:6px;">' + v6Esc(x.asn) + '</span>' + v6Esc(x.org || "")) : '<span style="color:var(--text-dim);">—</span>';
+            return "<tr>" +
+              '<td style="color:var(--text-dim);">' + (i + 1) + "</td>" +
+              '<td class="v6-mono" style="font-weight:600;">' + v6Esc(x.dst_ip) + "</td>" +
+              '<td style="font-size:11.5px;">' + asnTxt + "</td>" +
+              '<td class="v6-mono" style="font-weight:600;">' + fmtN(x.flows) + "</td>" +
+              '<td class="v6-mono">' + fmtN(x.unique_subs) + "</td>" +
+              '<td class="v6-mono">' + fmtN(x.distinct_ports) + "</td>" +
+              '<td style="text-align:right;"><button class="btn-table-action" onclick="window.__v6InspectDst(\'' + v6Esc(x.dst_ip) + '\')">Inspect &rarr;</button></td>' +
+              "</tr>";
+          }).join("")
+        : '<tr><td colspan="7" style="text-align:center;color:var(--text-dim);">' + emptyMsg + '</td></tr>';
+    }
+
+    window.__sortV4Dst = function (col) {
+      if (v4DstSort.col === col) {
+        v4DstSort.dir = v4DstSort.dir === "desc" ? "asc" : "desc";
+      } else {
+        v4DstSort.col = col;
+        v4DstSort.dir = (col === "dst_ip" || col === "asn") ? "asc" : "desc";
+      }
+      renderDstTable("v4s-dst-tbody", cachedV4Dsts, v4DstSort, "No IPv4 destination data in this window.", "v4dst-sort");
+    };
+
+    window.__sortV6Dst = function (col) {
+      if (v6DstSort.col === col) {
+        v6DstSort.dir = v6DstSort.dir === "desc" ? "asc" : "desc";
+      } else {
+        v6DstSort.col = col;
+        v6DstSort.dir = (col === "dst_ip" || col === "asn") ? "asc" : "desc";
+      }
+      renderDstTable("v6s-dst-tbody", cachedV6Dsts, v6DstSort, "No destination data in this window.", "v6dst-sort");
+    };
+
+    function getGlobalWindowMinutes() {
+      let win = 5;
+      if (typeof activeTimeMode !== "undefined" && activeTimeMode === "relative" && typeof activeMinutes !== "undefined") {
+        win = parseInt(activeMinutes, 10) || 5;
+      } else if (typeof activeStartTime !== "undefined" && activeStartTime && typeof activeEndTime !== "undefined" && activeEndTime) {
+        const diffMin = Math.round((new Date(activeEndTime.replace(" ", "T")) - new Date(activeStartTime.replace(" ", "T"))) / 60000);
+        if (diffMin > 0) win = diffMin;
+      }
+      return Math.max(1, Math.min(1440, win));
+    }
+
+    async function loadV6Subs() {
+      if (!hasToken()) return;
+      const win = getGlobalWindowMinutes();
+      const dstPfx = (document.getElementById("v6s-dst-pfx") || {}).value || "48";
+      try {
+        const r = await fetch("/api/v1/ipv6/subscribers?window_minutes=" + win + "&top_n=10&dst_prefix=" + dstPfx + "&dst_limit=" + v6DstLimit);
+        const d = await r.json();
+        if (!r.ok) return;
+        setT("v6s-kpi-subs", fmtN(d.total_subscribers));
+        setT("v6s-kpi-flows", fmtN(d.total_flows));
+        setT("v6s-kpi-eps", "~" + fmtN(d.eps) + " eps");
+        setT("v6s-kpi-heavy", fmtN(d.heavy_count));
+        setT("v6s-kpi-scan", fmtN(d.scanners_count));
+        const subsWinEl = document.getElementById("subs-window-text");
+        const winLabel = (subsWinEl && subsWinEl.innerText) ? subsWinEl.innerText : (typeof activeRangeLabel !== "undefined" ? activeRangeLabel : ("Last " + win + " minutes"));
+        setT("v6s-win-label", winLabel);
+
+        const tbody = document.getElementById("v6s-tbody");
+        if (!tbody) return;
+        tbody.innerHTML = (d.subscribers || []).length
+          ? d.subscribers.map(function (x, i) {
+              const badge = x.tag === "Scanner"
+                ? '<span class="badge-tag danger">Scanner</span>'
+                : x.tag === "Heavy"
+                  ? '<span class="badge-tag purple">Heavy</span>'
+                  : '<span class="badge-tag green">Normal</span>';
+              return "<tr>" +
+                '<td style="color:var(--text-dim);">' + (i + 1) + "</td>" +
+                '<td class="v6-mono" style="font-weight:600;">' + v6Esc(x.prefix) + "</td>" +
+                '<td class="v6-mono">' + v6Esc(x.router_ip) + "</td>" +
+                '<td class="v6-mono" style="font-weight:600;">' + fmtN(x.flows) + "</td>" +
+                '<td class="v6-mono">' + fmtN(x.unique_targets) + "</td>" +
+                '<td class="v6-mono">' + fmtN(x.distinct_ports) + "</td>" +
+                "<td>" + badge + "</td>" +
+                '<td style="text-align:right;"><button class="btn-table-action" onclick="window.__v6InspectPrefix(\'' + v6Esc(x.prefix) + '\')">Inspect &rarr;</button></td>' +
+                "</tr>";
+            }).join("")
+          : '<tr><td colspan="8" style="text-align:center;color:var(--text-dim);">No active IPv6 subscribers in this window.</td></tr>';
+
+        cachedV6Dsts = d.top_destinations || [];
+        renderDstTable("v6s-dst-tbody", cachedV6Dsts, v6DstSort, "No destination data in this window.", "v6dst-sort");
+      } catch (e) { console.error(e); }
+    }
+    window.__v6LoadSubs = loadV6Subs;
+
+    window.__v6InspectDst = function (dst) {
+      if (typeof window.switchView === "function") window.switchView("export");
+      const el = document.getElementById("filter-dst-ip");
+      if (el) { el.value = dst; el.dispatchEvent(new Event("input")); }
+      if (typeof window.previewLogs === "function") window.previewLogs(false);
+    };
+
+    async function loadV4TopDsts() {
+      if (!hasToken()) return;
+      const pfx = (document.getElementById("v4s-dst-pfx") || {}).value || "24";
+      const body = document.getElementById("v4s-dst-tbody");
+      if (!body) return;
+      try {
+        const r = await fetch("/api/v1/ipv6/v4-top-destinations?window_minutes=" + getGlobalWindowMinutes() + "&dst_prefix=" + pfx + "&dst_limit=" + v4DstLimit);
+        const d = await r.json();
+        if (!r.ok) return;
+        cachedV4Dsts = d.top_destinations || [];
+        renderDstTable("v4s-dst-tbody", cachedV4Dsts, v4DstSort, "No IPv4 destination data in this window.", "v4dst-sort");
+      } catch (e) { console.error(e); }
+    }
+    window.__v4LoadTopDsts = loadV4TopDsts;
+
+    window.__toggleV6DstLimit = function () {
+      v6DstLimit = v6DstLimit === 10 ? 100 : 10;
+      setT("v6s-dst-title", "Top " + v6DstLimit + " IPv6 Destinations");
+      setT("v6s-dst-more-btn", v6DstLimit === 10 ? "More (Top 100) →" : "Show Top 10");
+      loadV6Subs();
+    };
+
+    window.__toggleV4DstLimit = function () {
+      v4DstLimit = v4DstLimit === 10 ? 100 : 10;
+      setT("v4s-dst-title", "Top " + v4DstLimit + " IPv4 Destinations");
+      setT("v4s-dst-more-btn", v4DstLimit === 10 ? "More (Top 100) →" : "Show Top 10");
+      loadV4TopDsts();
+    };
+
+    window.__v6InspectPrefix = function (prefix) {
+      if (typeof window.switchView === "function") window.switchView("export");
+      const src = document.getElementById("filter-src-ip");
+      if (src) {
+        src.value = prefix;
+        src.dispatchEvent(new Event("input"));
+      }
+      if (typeof window.previewLogs === "function") window.previewLogs(false);
+    };
+
+    function switchSubsStack(stack) {
+      const btnV4 = document.getElementById("btn-ss-v4");
+      const btnV6 = document.getElementById("btn-ss-v6");
+      const v4Wrap = document.getElementById("v4-subs-native");
+      const v6Wrap = document.getElementById("v6-subs-pane");
+      const toggleWrap = document.getElementById("v6-subs-toggle-wrap");
+      const v4Actions = v4Wrap ? v4Wrap.querySelector(".health-control-bar .health-actions") : null;
+      const v6Actions = v6Wrap ? v6Wrap.querySelector(".health-control-bar .health-actions") : null;
+
+      if (stack === "v6") {
+        if (btnV6) btnV6.classList.add("active");
+        if (btnV4) btnV4.classList.remove("active");
+        if (v4Wrap) v4Wrap.style.display = "none";
+        if (v6Wrap) v6Wrap.style.display = "block";
+        if (toggleWrap && v6Actions && toggleWrap.parentNode !== v6Actions) {
+          v6Actions.insertBefore(toggleWrap, v6Actions.firstChild);
+        }
+        loadV6Subs();
+      } else {
+        if (btnV4) btnV4.classList.add("active");
+        if (btnV6) btnV6.classList.remove("active");
+        if (v4Wrap) v4Wrap.style.display = "";
+        if (v6Wrap) v6Wrap.style.display = "none";
+        if (toggleWrap && v4Actions && toggleWrap.parentNode !== v4Actions) {
+          v4Actions.insertBefore(toggleWrap, v4Actions.firstChild);
+        }
+        loadV4TopDsts();
+      }
+    }
+
+    function toggleV4SubsLimit() {
+      window.__v4SubsShowAll = !window.__v4SubsShowAll;
+      if (typeof filterSubscribersTable === "function") filterSubscribersTable();
+    }
+
+    function isExporterIPv6() {
+      const natIp = ((document.getElementById("filter-nat-ip") || {}).value || "");
+      const srcIp = ((document.getElementById("filter-src-ip") || {}).value || "");
+      const dstIp = ((document.getElementById("filter-dst-ip") || {}).value || "");
+      return natIp.includes(":") || srcIp.includes(":") || dstIp.includes(":");
+    }
+
+    function buildExporterV6Params(includeLimit) {
+      const p = new URLSearchParams();
+      const natIp = ((document.getElementById("filter-nat-ip") || {}).value || "").trim();
+      const srcIp = ((document.getElementById("filter-src-ip") || {}).value || "").trim();
+      const dstIp = ((document.getElementById("filter-dst-ip") || {}).value || "").trim();
+      const rtr = ((document.getElementById("filter-router") || {}).value || "").trim();
+      const proto = ((document.getElementById("filter-protocol") || {}).value || "").trim();
+      const sPort = ((document.getElementById("filter-src-port") || {}).value || "").trim();
+      const dPort = ((document.getElementById("filter-dst-port") || {}).value || "").trim();
+      const st = ((document.getElementById("filter-start-time") || {}).value || "").trim();
+      const en = ((document.getElementById("filter-end-time") || {}).value || "").trim();
+      const lim = ((document.getElementById("filter-limit") || {}).value || "100").trim();
+
+      const effectiveSrc = srcIp.includes(":") ? srcIp : (natIp.includes(":") ? natIp : "");
+      if (effectiveSrc) p.set("src_ip", effectiveSrc);
+      if (dstIp && dstIp.includes(":")) p.set("dst_ip", dstIp);
+      if (rtr && rtr !== "ALL" && rtr.includes(".")) p.set("router_ip", rtr);
+      if (proto && proto !== "ALL") p.set("protocol", proto);
+      if (sPort) p.set("src_port", sPort);
+      if (dPort) p.set("dst_port", dPort);
+      if (st) { p.set("from_ts", st); p.set("window_minutes", "0"); }
+      if (en) p.set("to_ts", en);
+      if (!st && !en) p.set("window_minutes", "1440");
+      if (includeLimit) p.set("limit", Math.min(1000, Math.max(1, parseInt(lim, 10) || 100)));
+      return p;
+    }
+
+    async function previewIPv6Logs() {
+      const tbody = document.getElementById("tbody-export-preview");
+      const stEl = document.getElementById("export-action-status");
+      const t0 = performance.now();
+      if (stEl) stEl.textContent = "Querying IPv6 connections_v6…";
+      try {
+        const r = await fetch("/api/v1/ipv6/logs?" + buildExporterV6Params(true).toString());
+        const d = await r.json();
+        const ms = Math.round(performance.now() - t0);
+        setT("export-latency-badge", ms + " ms");
+        if (!r.ok) {
+          if (tbody) tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--danger);padding:18px;">' + v6Esc(d.detail || "IPv6 query failed") + "</td></tr>";
+          if (stEl) stEl.textContent = "IPv6 query error";
+          return;
+        }
+        setT("export-total-badge", fmtN(d.total || 0));
+        if (stEl) stEl.innerHTML = '<span style="color:#7c3aed;font-weight:600;">IPv6 preview loaded (' + fmtN((d.rows || []).length) + " of " + fmtN(d.total || 0) + " rows)</span>";
+        if (tbody) {
+          tbody.innerHTML = (d.rows || []).length
+            ? d.rows.map(function (x) {
+                const srcFmt = "[" + x.src_ip + "]:" + x.src_port;
+                const dstFmt = "[" + x.dst_ip + "]:" + x.dst_port;
+                return "<tr>" +
+                  '<td class="v6-mono">' + v6Esc(x.timestamp) + "</td>" +
+                  '<td class="v6-mono">' + v6Esc(x.router_ip) + "</td>" +
+                  '<td><span class="badge-tag cyan">' + v6Esc(x.protocol) + "</span></td>" +
+                  '<td class="v6-mono">' + v6Esc(srcFmt) + "</td>" +
+                  '<td class="v6-mono" style="color:var(--text-dim);">—</td>' +
+                  '<td class="v6-mono" style="color:var(--text-dim);">Direct (No NAT)</td>' +
+                  '<td class="v6-mono">' + v6Esc(dstFmt) + "</td>" +
+                  "</tr>";
+              }).join("")
+            : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:18px;">No matching IPv6 records found.</td></tr>';
+        }
+      } catch (e) {
+        if (stEl) stEl.textContent = "IPv6 query failed: " + e.message;
+      }
+    }
+
+    async function downloadIPv6Logs() {
+      const stEl = document.getElementById("export-action-status");
+      if (stEl) stEl.textContent = "Preparing IPv6 CSV export…";
+      const p = buildExporterV6Params(false);
+      p.set("limit", "50000");
+      const r = await fetch("/api/v1/ipv6/export?" + p.toString());
+      if (!r.ok) { if (stEl) stEl.textContent = "IPv6 CSV export failed"; return; }
+      const blob = await r.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "ipv6_forensic_export.csv";
+      a.click();
+      URL.revokeObjectURL(a.href);
+      if (stEl) stEl.innerHTML = '<span style="color:var(--success);font-weight:600;">IPv6 CSV downloaded</span>';
+    }
+
+    document.addEventListener("DOMContentLoaded", function () {
+      ["filter-nat-ip", "filter-src-ip", "filter-dst-ip"].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener("input", function () {
+          const stEl = document.getElementById("export-action-status");
+          if (!stEl) return;
+          if (isExporterIPv6()) {
+            stEl.innerHTML = '<span style="color:#7c3aed;font-weight:600;">IPv6 detected — will query nat_logs.connections_v6</span>';
+          } else {
+            stEl.textContent = "Ready to extract forensic records";
+          }
+        });
+      });
+    });

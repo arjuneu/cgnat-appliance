@@ -9,7 +9,9 @@ import threading
 from typing import Optional, Dict, List, Any
 from fastapi import Header, HTTPException, Depends
 
-SECRET_KEY = os.environ.get("NAT_AI_SECRET_KEY", "cgnat-appliance-secret-key-2026")
+SECRET_KEY = os.environ.get("NAT_AI_SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    SECRET_KEY = secrets.token_hex(32)
 DATA_DIR = os.environ.get("NAT_AI_DATA_DIR", "/opt/nat-ai-agent/data")
 USERS_FILE = os.path.join(DATA_DIR, "users.json")
 
@@ -158,6 +160,7 @@ class UserManager:
         pwd_hash, salt = hash_password(new_password)
         user["password_hash"] = pwd_hash
         user["salt"] = salt
+        user["tokens_valid_after"] = int(time.time())
         users[username] = user
         self._write_users(users)
         return True
@@ -173,6 +176,7 @@ class UserManager:
         pwd_hash, salt = hash_password(new_password)
         user["password_hash"] = pwd_hash
         user["salt"] = salt
+        user["tokens_valid_after"] = int(time.time())
         users[target_username] = user
         self._write_users(users)
         return True
@@ -190,6 +194,7 @@ class UserManager:
             raise ValueError("User not found")
         
         user["role"] = new_role
+        user["tokens_valid_after"] = int(time.time())
         users[target] = user
         self._write_users(users)
         return True
@@ -214,7 +219,8 @@ user_manager = UserManager()
 
 def create_access_token(username: str, role: str = "operator", expires_in_seconds: int = 86400 * 7) -> str:
     exp = int(time.time()) + expires_in_seconds
-    payload = {"sub": username, "role": role, "exp": exp}
+    now_ts = int(time.time())
+    payload = {"sub": username, "role": role, "iat": now_ts, "exp": exp}
     payload_bytes = json.dumps(payload).encode('utf-8')
     payload_b64 = base64.urlsafe_b64encode(payload_bytes).decode('utf-8').rstrip("=")
     
@@ -237,7 +243,17 @@ def verify_token(token: str) -> Optional[Dict[str, Any]]:
         payload = json.loads(base64.urlsafe_b64decode(payload_b64).decode('utf-8'))
         if payload.get("exp", 0) < time.time():
             return None
-        return {"username": payload.get("sub"), "role": payload.get("role", "operator")}
+        uname = (payload.get("sub") or "").strip().lower()
+        if not uname:
+            return None
+        users = user_manager._read_users()
+        user_rec = users.get(uname)
+        if not user_rec:
+            return None
+        valid_after = user_rec.get("tokens_valid_after", 0)
+        if payload.get("iat", 0) < valid_after:
+            return None
+        return {"username": user_rec.get("username", uname), "role": user_rec.get("role", "operator")}
     except Exception:
         return None
 

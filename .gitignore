@@ -29,3 +29,11 @@ downloads/
 .idea/
 .vscode/
 *.swp
+rollback*/
+*.bak
+*.bak_*
+data/asn_cache.json
+data/ipv6_asn_cache.json
+data/nat_pool_alert_state.json
+data/quarantine_cache.json
+data/threat_whitelist.json

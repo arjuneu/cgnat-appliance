@@ -9,6 +9,7 @@ from enricher import DestinationEnricher
 from detector import AnomalyDetector
 from engine import DiagnosticEngine
 from agent_brain import AgentBrain
+from nat_pool_monitor import nat_pool_alert_loop
 import api
 
 logging.basicConfig(
@@ -49,6 +50,11 @@ def main():
     scanner_thread = threading.Thread(target=anomaly_scanner_loop, args=(detector,), daemon=True)
     scanner_thread.start()
     logger.info("Background AI anomaly scanner worker initialized.")
+
+    # Background public NAT port utilization monitor (>=80% alert / <80% recovery)
+    nat_alert_thread = threading.Thread(target=nat_pool_alert_loop, args=(collector,), daemon=True)
+    nat_alert_thread.start()
+    logger.info("Background NAT pool utilization Discord monitor initialized.")
 
     # Start FastAPI server
     logger.info(f"Serving Web UI & API at http://{config.API_HOST}:{config.API_PORT}")

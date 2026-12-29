@@ -20,6 +20,32 @@ class MetricsCollector:
         self.client = self._get_client()
         self._cache = {}
         self._cache_time = {}
+        self._last_disk_io = None
+        self._last_disk_time = None
+
+    def _get_disk_io_stats(self):
+        read_bytes = 0
+        write_bytes = 0
+        read_iops = 0
+        write_iops = 0
+        try:
+            with open('/proc/diskstats', 'r') as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) >= 14 and parts[2] == 'sda':
+                        read_iops = int(parts[3])
+                        read_bytes = int(parts[5]) * 512
+                        write_iops = int(parts[7])
+                        write_bytes = int(parts[9]) * 512
+                        break
+        except Exception:
+            pass
+        return {
+            "read_bytes": read_bytes,
+            "write_bytes": write_bytes,
+            "read_iops": read_iops,
+            "write_iops": write_iops
+        }
 
     def _get_client(self):
         return clickhouse_connect.get_client(
@@ -94,6 +120,29 @@ class MetricsCollector:
             except Exception:
                 services[svc] = False
 
+        curr_io = self._get_disk_io_stats()
+        curr_time = time.time()
+        read_rate_mibs = 0.0
+        write_rate_mibs = 0.0
+        total_rate_mibs = 0.0
+        read_iops_sec = 0
+        write_iops_sec = 0
+
+        if self._last_disk_io and self._last_disk_time:
+            dt = max(0.1, curr_time - self._last_disk_time)
+            dr_bytes = max(0, curr_io["read_bytes"] - self._last_disk_io["read_bytes"])
+            dw_bytes = max(0, curr_io["write_bytes"] - self._last_disk_io["write_bytes"])
+            dr_iops = max(0, curr_io["read_iops"] - self._last_disk_io["read_iops"])
+            dw_iops = max(0, curr_io["write_iops"] - self._last_disk_io["write_iops"])
+            read_rate_mibs = round(dr_bytes / (dt * 1024 * 1024), 2)
+            write_rate_mibs = round(dw_bytes / (dt * 1024 * 1024), 2)
+            total_rate_mibs = round(read_rate_mibs + write_rate_mibs, 2)
+            read_iops_sec = int(round(dr_iops / dt))
+            write_iops_sec = int(round(dw_iops / dt))
+
+        self._last_disk_io = curr_io
+        self._last_disk_time = curr_time
+
         return {
             "uptime": uptime_str,
             "uptime_seconds": uptime_sec,
@@ -117,7 +166,15 @@ class MetricsCollector:
                 "root_pct": round((disk_root.used / disk_root.total) * 100, 1) if disk_root else 0,
                 "ch_free": disk_ch.free if disk_ch else 0
             },
-            "services": services
+            "services": services,
+            "disk_io": {
+                "read_mibs": read_rate_mibs,
+                "write_mibs": write_rate_mibs,
+                "total_mibs": total_rate_mibs,
+                "read_iops": read_iops_sec,
+                "write_iops": write_iops_sec,
+                "total_iops": read_iops_sec + write_iops_sec
+            }
         }
 
     def get_storage_metrics(self):
@@ -232,6 +289,75 @@ class MetricsCollector:
             "end_time": None
         }
 
+    def _merge_protocol_splits(self, v4_map, v6_map):
+        all_protos = set(v4_map.keys()) | set(v6_map.keys())
+        tot_all = sum(v4_map.values()) + sum(v6_map.values())
+        if tot_all <= 0:
+            return []
+        merged = []
+        for proto in all_protos:
+            v4_cnt = int(v4_map.get(proto, 0))
+            v6_cnt = int(v6_map.get(proto, 0))
+            tot_cnt = v4_cnt + v6_cnt
+            merged.append({
+                "protocol": proto,
+                "flows": tot_cnt,
+                "v4_flows": v4_cnt,
+                "v6_flows": v6_cnt,
+                "pct": round(tot_cnt * 100.0 / tot_all, 1),
+                "v4_pct": round(v4_cnt * 100.0 / tot_all, 1),
+                "v6_pct": round(v6_cnt * 100.0 / tot_all, 1),
+            })
+        merged.sort(key=lambda x: x["flows"], reverse=True)
+        return merged
+
+    def _merge_v6_routers(self, routers_list, v6_where, params, window_sec):
+        """Merge IPv6 router ingestion stats from nat_logs.connections_v6 into routers_list."""
+        try:
+            q_v6_routers = f"""
+            SELECT
+                router_ip,
+                count() AS flows,
+                round(count() / {window_sec}, 1) AS eps,
+                max(timestamp) AS last_seen,
+                uniq(IPv6CIDRToRange(src_ip, 64).1) AS subscribers
+            FROM nat_logs.connections_v6
+            {v6_where}
+            GROUP BY router_ip
+            """
+            by_ip = {r["router_ip"]: r for r in routers_list}
+            for row in self._query(q_v6_routers, parameters=params).result_rows:
+                rip = str(row[0])
+                v6_flows = int(row[1])
+                v6_eps = float(row[2])
+                v6_seen = str(row[3])
+                v6_subs = int(row[4])
+                if rip in by_ip:
+                    existing = by_ip[rip]
+                    existing["flows"] = int(existing["flows"]) + v6_flows
+                    existing["flows_5m"] = existing["flows"]
+                    existing["eps"] = round(float(existing["eps"]) + v6_eps, 1)
+                    existing["subscribers"] = int(existing["subscribers"]) + v6_subs
+                    existing["subscribers_5m"] = existing["subscribers"]
+                    if v6_seen > str(existing["last_seen"]):
+                        existing["last_seen"] = v6_seen
+                else:
+                    routers_list.append({
+                        "router_ip": rip,
+                        "flows": v6_flows,
+                        "flows_5m": v6_flows,
+                        "eps": v6_eps,
+                        "last_seen": v6_seen,
+                        "subscribers": v6_subs,
+                        "subscribers_5m": v6_subs,
+                        "nat_ips": 0,
+                        "nat_ips_5m": 0,
+                    })
+            routers_list.sort(key=lambda x: x["flows"], reverse=True)
+        except Exception as e:
+            logger.warning(f"Could not merge IPv6 routers into ingestion telemetry: {e}")
+        return routers_list
+
     def get_ingestion_telemetry(self, time_ctx):
         where_sql = time_ctx["where_sql"]
         params = time_ctx["params"]
@@ -279,6 +405,7 @@ class MetricsCollector:
                         "nat_ips": int(r[5]),
                         "nat_ips_5m": int(r[5])
                     })
+                routers_list = self._merge_v6_routers(routers_list, where_sql, params, window_sec)
 
                 q_proto = f"""
                 SELECT 
@@ -291,7 +418,15 @@ class MetricsCollector:
                 ORDER BY flows DESC
                 """
                 r_proto = self._query(q_proto, parameters=params).result_rows
-                protocols = [{"protocol": str(r[0]), "flows": int(r[1]), "pct": float(r[2])} for r in r_proto]
+                v4_proto_map = {str(r[0]): int(r[1]) for r in r_proto}
+                v6_proto_map = {}
+                try:
+                    q_v6_proto = f"SELECT protocol, count() AS flows FROM nat_logs.connections_v6 {where_sql} GROUP BY protocol"
+                    for r in self._query(q_v6_proto, parameters=params).result_rows:
+                        v6_proto_map[str(r[0])] = int(r[1])
+                except Exception:
+                    pass
+                protocols = self._merge_protocol_splits(v4_proto_map, v6_proto_map)
 
                 q_ports = f"""
                 SELECT 
@@ -336,6 +471,7 @@ class MetricsCollector:
                         "nat_ips": r[5],
                         "nat_ips_5m": r[5]
                     })
+                routers_list = self._merge_v6_routers(routers_list, where_sql, params, window_sec)
 
                 # 3. Protocols in window
                 q_proto = f"""
@@ -349,7 +485,15 @@ class MetricsCollector:
                 ORDER BY flows DESC
                 """
                 r_proto = self._query(q_proto, parameters=params).result_rows
-                protocols = [{"protocol": str(r[0]), "flows": r[1], "pct": r[2]} for r in r_proto]
+                v4_proto_map = {str(r[0]): int(r[1]) for r in r_proto}
+                v6_proto_map = {}
+                try:
+                    q_v6_proto = f"SELECT protocol, count() AS flows FROM nat_logs.connections_v6 {where_sql} GROUP BY protocol"
+                    for r in self._query(q_v6_proto, parameters=params).result_rows:
+                        v6_proto_map[str(r[0])] = int(r[1])
+                except Exception:
+                    pass
+                protocols = self._merge_protocol_splits(v4_proto_map, v6_proto_map)
 
                 # 4. Top Ports in window
                 q_ports = f"""
@@ -835,6 +979,74 @@ class MetricsCollector:
             "returned_count": len(rows),
             "timezone": tz,
             "rows": rows
+        }
+
+    def get_live_nat_logs(self, router_ip=None, src_ip=None, nat_src_ip=None, dst_ip=None, port=None, limit=100):
+        """Return recent NAT translation rows (bounded to last 2 minutes) for live log tailing."""
+        tz = getattr(config, 'SERVER_TIMEZONE', 'Asia/Kathmandu')
+        row_limit = max(10, min(int(limit or 100), 100))
+        conditions = ["timestamp >= now() - INTERVAL 2 MINUTE"]
+        params = {}
+
+        if router_ip and str(router_ip).strip().upper() not in ("", "ALL"):
+            conditions.append("router_ip = %(router_ip)s")
+            params["router_ip"] = str(router_ip).strip()
+
+        self._add_ip_or_subnet_filter(conditions, params, "src_ip", src_ip)
+        self._add_ip_or_subnet_filter(conditions, params, "nat_src_ip", nat_src_ip)
+        self._add_ip_or_subnet_filter(conditions, params, "dst_ip", dst_ip)
+
+        if port is not None and str(port).strip() != "":
+            try:
+                p_int = int(port)
+                if 1 <= p_int <= 65535:
+                    conditions.append("(src_port = %(port)s OR nat_src_port = %(port)s OR dst_port = %(port)s)")
+                    params["port"] = p_int
+            except (TypeError, ValueError):
+                pass
+
+        where_sql = " AND ".join(conditions)
+        sql = f"""
+        SELECT
+            toString(toTimeZone(timestamp, '{tz}')) AS time_str,
+            router_ip,
+            protocol,
+            IPv4NumToString(src_ip) AS src_ip_str,
+            src_port,
+            IPv4NumToString(nat_src_ip) AS nat_src_ip_str,
+            nat_src_port,
+            IPv4NumToString(dst_ip) AS dst_ip_str,
+            dst_port
+        FROM nat_logs.translations
+        WHERE {where_sql}
+        ORDER BY timestamp DESC
+        LIMIT {row_limit}
+        """
+
+        t0 = time.time()
+        rows = []
+        try:
+            res = self._query(sql, parameters=params if params else None)
+            for r in res.result_rows:
+                rows.append({
+                    "timestamp": str(r[0])[:19],
+                    "router_ip": str(r[1]),
+                    "protocol": str(r[2]),
+                    "src_ip": str(r[3]),
+                    "src_port": int(r[4]),
+                    "nat_src_ip": str(r[5]),
+                    "nat_src_port": int(r[6]),
+                    "dst_ip": str(r[7]),
+                    "dst_port": int(r[8]),
+                })
+        except Exception as e:
+            logger.error(f"Error querying live NAT logs: {e}")
+
+        dur_ms = round((time.time() - t0) * 1000, 1)
+        return {
+            "rows": rows,
+            "returned_count": len(rows),
+            "query_time_ms": dur_ms,
         }
 
     def export_forensic_records(self, filters, limit=50000, fmt="xlsx", enriched=False):

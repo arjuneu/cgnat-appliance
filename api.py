@@ -47,9 +47,9 @@ app.add_middleware(
 
     CORSMiddleware,
 
-    allow_origins=["*"],
+    allow_origins=[o.strip() for o in os.environ.get("NAT_AI_CORS_ORIGINS", "").split(",") if o.strip()],
 
-    allow_credentials=True,
+    allow_credentials=False,
 
     allow_methods=["*"],
 
@@ -172,9 +172,15 @@ def get_index():
 
 def download_file(filename: str, user_payload: Dict[str, Any] = Depends(get_current_user)):
 
-    file_path = os.path.join("/opt/nat-ai-agent/downloads", filename)
+    safe_name = os.path.basename(filename)
+    if not safe_name or safe_name != filename or ".." in filename or "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    base_dir = os.path.realpath("/opt/nat-ai-agent/downloads")
+    file_path = os.path.realpath(os.path.join(base_dir, safe_name))
+    if not file_path.startswith(base_dir + os.sep):
+        raise HTTPException(status_code=400, detail="Invalid file path")
 
-    if os.path.exists(file_path):
+    if os.path.isfile(file_path):
 
         return FileResponse(
 
@@ -366,7 +372,7 @@ def chat(req: ChatRequest, user: Dict[str, Any] = Depends(get_current_user)):
 
 @app.get("/api/v1/summary")
 
-def get_summary(user_payload: Optional[Dict[str, Any]] = Depends(get_optional_user)):
+def get_summary(user_payload: Dict[str, Any] = Depends(get_current_user)):
 
     if not engine:
 
@@ -386,7 +392,7 @@ def get_telemetry(
 
     end_time: Optional[str] = Query(None),
 
-    user_payload: Optional[Dict[str, Any]] = Depends(get_optional_user)
+    user_payload: Dict[str, Any] = Depends(get_current_user)
 
 ):
 
@@ -410,7 +416,7 @@ def get_server_health(
 
     end_time: Optional[str] = Query(None),
 
-    user_payload: Optional[Dict[str, Any]] = Depends(get_optional_user)
+    user_payload: Dict[str, Any] = Depends(get_current_user)
 
 ):
 
@@ -424,9 +430,51 @@ def get_server_health(
 
 
 
+@app.get("/api/v1/live-logs")
+
+def get_live_logs(
+
+    router_ip: Optional[str] = Query(None),
+
+    src_ip: Optional[str] = Query(None),
+
+    nat_src_ip: Optional[str] = Query(None),
+
+    dst_ip: Optional[str] = Query(None),
+
+    port: Optional[int] = Query(None, ge=1, le=65535),
+
+    limit: int = Query(100, ge=10, le=100),
+
+    user_payload: Dict[str, Any] = Depends(get_current_user)
+
+):
+
+    if not collector:
+
+        raise HTTPException(status_code=503, detail="Metrics Collector initializing")
+
+    return collector.get_live_nat_logs(
+
+        router_ip=router_ip,
+
+        src_ip=src_ip,
+
+        nat_src_ip=nat_src_ip,
+
+        dst_ip=dst_ip,
+
+        port=port,
+
+        limit=limit,
+
+    )
+
+
+
 @app.get("/api/v1/export/routers")
 
-def get_routers(user_payload: Optional[Dict[str, Any]] = Depends(get_optional_user)):
+def get_routers(user_payload: Dict[str, Any] = Depends(get_current_user)):
 
     if not collector:
 
@@ -896,7 +944,7 @@ def update_threat_config_endpoint(
 
     req: ThreatConfigRequest,
 
-    user_payload: Dict[str, Any] = Depends(get_current_user)
+    user_payload: Dict[str, Any] = Depends(require_operator)
 
 ):
 
@@ -948,7 +996,105 @@ def update_threat_config_endpoint(
 
     }
 
+class ThreatWhitelistRequest(BaseModel):
+    target: str
+    description: Optional[str] = ""
+    category: Optional[str] = "General"
+    asn: Optional[str] = ""
+    as_name: Optional[str] = ""
 
+@app.get("/api/v1/threats/whitelist")
+def get_threat_whitelist_endpoint(
+    user_payload: Dict[str, Any] = Depends(get_current_user)
+):
+    try:
+        from threat_shield_engine import get_threat_whitelist
+        wl = get_threat_whitelist()
+        entries = dict(wl.get("entries", {}))
+
+        import config
+        isp_name = getattr(config, "ISP_NAME", "Enterprise ISP")
+        for pool in getattr(config, "ISP_PUBLIC_POOLS", []):
+            p = pool.strip()
+            if p and p not in entries:
+                entries[p] = {
+                    "target": p,
+                    "description": f"{isp_name} Public Infrastructure Pool",
+                    "category": "Protected Service",
+                    "asn": "Local BGP",
+                    "as_name": isp_name,
+                    "added_by": "System Config",
+                    "created_at": "Core Infrastructure",
+                    "is_protected_service": True
+                }
+        for pool in getattr(config, "CGNAT_POOLS", []):
+            p = pool.strip()
+            if p and p not in entries:
+                entries[p] = {
+                    "target": p,
+                    "description": "CGNAT Subscriber Address Space (RFC 6598)",
+                    "category": "Protected Service",
+                    "asn": "IANA",
+                    "as_name": "Shared Address Space",
+                    "added_by": "System Config",
+                    "created_at": "Core Infrastructure",
+                    "is_protected_service": True
+                }
+
+        return {
+            "status": "ok",
+            "whitelist": {
+                "version": wl.get("version", "1.0"),
+                "last_updated": wl.get("last_updated", ""),
+                "total": len(entries),
+                "entries": entries
+            }
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/v1/threats/whitelist")
+def add_threat_whitelist_endpoint(
+    req: ThreatWhitelistRequest,
+    user_payload: Dict[str, Any] = Depends(require_operator)
+):
+    try:
+        from threat_shield_engine import add_to_whitelist
+        username = user_payload.get("username", "admin")
+        success = add_to_whitelist(
+            target=req.target.strip(),
+            description=req.description or "",
+            category=req.category or "General",
+            added_by=username,
+            asn=req.asn or "",
+            as_name=req.as_name or ""
+        )
+        if not success:
+            raise HTTPException(status_code=400, detail="Failed to add target to whitelist")
+        return {"status": "ok", "message": f"Successfully added {req.target} to Threat Shield Whitelist"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.delete("/api/v1/threats/whitelist/{target:path}")
+def remove_threat_whitelist_endpoint(
+    target: str,
+    user_payload: Dict[str, Any] = Depends(require_operator)
+):
+    try:
+        import config
+        tgt = target.strip()
+        protected = [p.strip() for p in getattr(config, "ISP_PUBLIC_POOLS", []) + getattr(config, "CGNAT_POOLS", [])]
+        if tgt in protected:
+            raise HTTPException(status_code=400, detail=f"Cannot remove core infrastructure pool {tgt}. It is defined in system configuration.")
+        from threat_shield_engine import remove_from_whitelist
+        success = remove_from_whitelist(tgt)
+        if not success:
+            raise HTTPException(status_code=404, detail="Target not found in whitelist")
+        return {"status": "ok", "message": f"Successfully removed {target} from Threat Shield Whitelist"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 class AuditPruneRequest(BaseModel):
 
@@ -966,7 +1112,7 @@ def audit_and_prune_endpoint(
 
     req: AuditPruneRequest,
 
-    user_payload: Dict[str, Any] = Depends(get_current_user)
+    user_payload: Dict[str, Any] = Depends(require_operator)
 
 ):
 
@@ -1066,7 +1212,7 @@ def trigger_mikrotik_sync(
 
     minutes: Optional[int] = Query(15),
 
-    user_payload: Dict[str, Any] = Depends(get_current_user)
+    user_payload: Dict[str, Any] = Depends(require_operator)
 
 ):
 
@@ -1094,7 +1240,7 @@ def trigger_daily_threat_sync(
 
     hours: Optional[int] = Query(24),
 
-    user_payload: Dict[str, Any] = Depends(get_current_user)
+    user_payload: Dict[str, Any] = Depends(require_operator)
 
 ):
 
@@ -1166,7 +1312,7 @@ class AddMikrotikAddressRequest(BaseModel):
 @app.post("/api/v1/threats/mikrotik-list/add")
 def add_mikrotik_address(
     req: AddMikrotikAddressRequest,
-    user_payload: Dict[str, Any] = Depends(get_current_user)
+    user_payload: Dict[str, Any] = Depends(require_operator)
 ):
     if not mikrotik_sync:
         raise HTTPException(status_code=500, detail="MikroTik sync module not available")
@@ -1189,7 +1335,7 @@ def remove_mikrotik_address(
 
     req: RemoveMikrotikAddressRequest,
 
-    user_payload: Dict[str, Any] = Depends(get_current_user)
+    user_payload: Dict[str, Any] = Depends(require_operator)
 
 ):
 
@@ -1547,7 +1693,7 @@ def trigger_fleet_sync(
 
     minutes: Optional[int] = Query(15),
 
-    user_payload: Dict[str, Any] = Depends(get_current_user)
+    user_payload: Dict[str, Any] = Depends(require_operator)
 
 ):
 
@@ -1565,7 +1711,7 @@ def trigger_fleet_sync(
 def add_fleet_threat_endpoint(
     req: AddMikrotikAddressRequest,
     router_id: Optional[str] = Query("all"),
-    user_payload: Dict[str, Any] = Depends(get_current_user)
+    user_payload: Dict[str, Any] = Depends(require_operator)
 ):
     if not threat_shield_engine:
         raise HTTPException(status_code=500, detail="Threat engine unavailable")
@@ -1597,7 +1743,7 @@ def add_fleet_threat_endpoint(
 def remove_fleet_threat_endpoint(
     req: RemoveMikrotikAddressRequest,
     router_id: Optional[str] = Query("all"),
-    user_payload: Dict[str, Any] = Depends(get_current_user)
+    user_payload: Dict[str, Any] = Depends(require_operator)
 ):
     if not threat_shield_engine:
         raise HTTPException(status_code=500, detail="Threat engine unavailable")
@@ -1618,6 +1764,133 @@ def remove_fleet_threat_endpoint(
         pass
 
     return {"status": "ok", "message": msg, "address": req.address, "router_id": target_router}
+
+
+# --- 3-DAY QUARANTINE SHIELD ENDPOINTS ---
+
+class QuarantineActionRequest(BaseModel):
+    target: str
+    whitelist: bool = False
+
+
+@app.get("/api/v1/threats/quarantine")
+def get_quarantine_entries(user_payload: Dict[str, Any] = Depends(get_current_user)):
+    try:
+        from quarantine_shield import load_quarantine_cache
+        cache = load_quarantine_cache()
+        entries = list(cache.get("entries", {}).values())
+        now_ts = time.time()
+        active = []
+        for e in entries:
+            status = e.get("status", "")
+            if status == "released":
+                continue
+            if status == "quarantined_3d":
+                exp = float(e.get("expires_at") or 0)
+                if exp <= now_ts:
+                    continue
+                e["remaining_seconds"] = int(exp - now_ts)
+            else:
+                e["remaining_seconds"] = None
+            active.append(e)
+        active.sort(key=lambda x: float(x.get("created_at") or 0), reverse=True)
+        return {"status": "ok", "entries": active, "count": len(active)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to load quarantine entries: {str(e)}")
+
+
+@app.post("/api/v1/threats/quarantine/promote")
+def promote_quarantine_entry(
+    req: QuarantineActionRequest,
+    user_payload: Dict[str, Any] = Depends(require_operator)
+):
+    if not threat_shield_engine:
+        raise HTTPException(status_code=500, detail="Threat engine unavailable")
+    from quarantine_shield import load_quarantine_cache, save_quarantine_cache
+    from ai_threat_classifier import ADDRESS_LIST_NAME, add_targets_to_local_cache
+
+    target = req.target if "/" in req.target else f"{req.target}/32"
+    cache = load_quarantine_cache()
+    entry = cache.get("entries", {}).get(target) or {}
+    router_scope = entry.get("router_scope", "all")
+
+    # Remove timed 3d entry first, then re-add without timeout on the same `scanner` list
+    threat_shield_engine.threat_engine.remove_threat_from_fleet(
+        target, router_id=router_scope, list_name=ADDRESS_LIST_NAME
+    )
+    src_note = entry.get("src_ip", "manual")
+    org_note = (entry.get("org_name") or "External")[:20]
+    perm_comment = f"Quarantine-Perm: src={src_note} | {org_note}"
+    ok, msg = threat_shield_engine.threat_engine.add_threat_to_fleet(
+        target, perm_comment, router_id=router_scope, list_name=ADDRESS_LIST_NAME, timeout=None
+    )
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+
+    if target in cache.get("entries", {}):
+        cache["entries"][target]["status"] = "permanent"
+        cache["entries"][target]["expires_at"] = None
+        cache["entries"][target]["comment"] = perm_comment
+        cache["entries"][target]["promoted_by"] = user_payload.get("sub", "admin")
+        cache["entries"][target]["promoted_at"] = time.time()
+        save_quarantine_cache(cache)
+
+    try:
+        add_targets_to_local_cache([{
+            "target": target,
+            "threat_type": "QUARANTINE_PERMANENT",
+            "rationale": f"Promoted from 3-day quarantine by {user_payload.get('sub', 'admin')}"
+        }], updated_by=f"operator_{user_payload.get('sub', 'admin')}")
+    except Exception:
+        pass
+
+    return {"status": "ok", "message": msg, "target": target}
+
+
+@app.post("/api/v1/threats/quarantine/release")
+def release_quarantine_entry(
+    req: QuarantineActionRequest,
+    user_payload: Dict[str, Any] = Depends(require_operator)
+):
+    if not threat_shield_engine:
+        raise HTTPException(status_code=500, detail="Threat engine unavailable")
+    from quarantine_shield import load_quarantine_cache, save_quarantine_cache
+    from ai_threat_classifier import ADDRESS_LIST_NAME, remove_target_from_local_cache
+
+    target = req.target if "/" in req.target else f"{req.target}/32"
+    cache = load_quarantine_cache()
+    entry = cache.get("entries", {}).get(target) or {}
+    router_scope = entry.get("router_scope", "all")
+
+    ok, msg = threat_shield_engine.threat_engine.remove_threat_from_fleet(
+        target, router_id=router_scope, list_name=ADDRESS_LIST_NAME
+    )
+
+    if target in cache.get("entries", {}):
+        cache["entries"][target]["status"] = "released"
+        cache["entries"][target]["released_by"] = user_payload.get("sub", "admin")
+        cache["entries"][target]["released_at"] = time.time()
+        save_quarantine_cache(cache)
+
+    try:
+        remove_target_from_local_cache(target)
+    except Exception:
+        pass
+
+    if req.whitelist:
+        try:
+            threat_shield_engine.add_to_whitelist(
+                target=target,
+                description=f"Released from Quarantine ({entry.get('org_name', 'Manual')})",
+                category="Quarantine Release",
+                added_by=user_payload.get("sub", "admin"),
+                asn=entry.get("asn", ""),
+                as_name=entry.get("org_name", ""),
+            )
+        except Exception as e:
+            logger.warning(f"Whitelist append failed on release: {e}")
+
+    return {"status": "ok", "message": msg or "Released from quarantine", "target": target, "whitelisted": req.whitelist}
 
 # --- CONFIG VAULT & APPLIANCE SETTINGS (ADMIN ONLY) ---
 
@@ -1882,6 +2155,10 @@ def test_discord_webhook(req: TestDiscordRequest, user_payload: Dict[str, Any] =
         url = DISCORD_WEBHOOK_URL
     if not url:
         raise HTTPException(status_code=400, detail="No Discord Webhook URL provided or configured")
+    from urllib.parse import urlparse
+    parsed = urlparse(url.strip())
+    if parsed.scheme != "https" or parsed.hostname not in ("discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com") or not parsed.path.startswith("/api/webhooks/"):
+        raise HTTPException(status_code=400, detail="Invalid Discord Webhook URL: must be https://discord.com/api/webhooks/...")
     
     payload = {
         "embeds": [{
@@ -1893,7 +2170,7 @@ def test_discord_webhook(req: TestDiscordRequest, user_payload: Dict[str, Any] =
     }
     try:
         import requests
-        r = requests.post(url, json=payload, timeout=8)
+        r = requests.post(url, json=payload, timeout=8, allow_redirects=False)
         if r.status_code in [200, 204]:
             return {"status": "ok", "message": "Test notification sent successfully to Discord!"}
         return {"status": "error", "message": f"Discord returned HTTP {r.status_code}: {r.text[:100]}"}
@@ -1944,3 +2221,8 @@ def bulk_update_vault(req: BulkVaultUpdateRequest, user_payload: Dict[str, Any] 
         "message": f"Successfully updated {saved_count} configuration parameters in encrypted appliance vault.",
         "saved_count": saved_count
     }
+
+
+# --- Minimal IPv6 API Integration ---
+from ipv6_routes import router as ipv6_router
+app.include_router(ipv6_router)

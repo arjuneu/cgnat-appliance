@@ -1,0 +1,161 @@
+data_dir: /var/lib/vector
+
+api:
+  enabled: true
+  address: 127.0.0.1:8686
+
+sources:
+  ipfix_v6_nfacctd:
+    type: file
+    include:
+      - /var/log/nat/ipv6.csv
+    read_from: end
+    data_dir: /var/lib/vector
+
+  ipfix_v4_nfacctd:
+    type: file
+    include:
+      - /var/log/nat/nat.csv
+    read_from: end
+    data_dir: /var/lib/vector
+
+transforms:
+  parse_ipfix_v6_csv:
+    type: remap
+    inputs:
+      - ipfix_v6_nfacctd
+    source: |
+      msg = string!(.message)
+      parts = split(msg, ",")
+      if length(parts) < 8 {
+        abort
+      }
+      if parts[0] == "PEER_SRC_IP" {
+        abort
+      }
+
+      router_ip_str = strip_whitespace(string(parts[0]) ?? "")
+      src_ip_str = strip_whitespace(string(parts[1]) ?? "")
+      dst_ip_str = strip_whitespace(string(parts[2]) ?? "")
+      src_port_int = to_int(strip_whitespace(string(parts[3]) ?? "0")) ?? 0
+      dst_port_int = to_int(strip_whitespace(string(parts[4]) ?? "0")) ?? 0
+      proto_raw = strip_whitespace(string(parts[5]) ?? "unknown")
+
+      if !contains(src_ip_str, ":") || !contains(dst_ip_str, ":") {
+        abort
+      }
+
+      # Edit ISP-specific IPv6 infrastructure CIDRs as needed
+      noise_cidrs = [
+        "fe80::/10",
+        "ff00::/8",
+        "fc00::/7",
+        "::/128",
+        "::1/128"
+        # Add ISP-specific IPv6 infrastructure CIDRs here if needed, e.g. "2001:db8::/64"
+      ]
+
+      src_noise, src_err = ip_cidr_contains(noise_cidrs, src_ip_str)
+      dst_noise, dst_err = ip_cidr_contains(noise_cidrs, dst_ip_str)
+      if src_err != null || dst_err != null || src_noise == true || dst_noise == true {
+        abort
+      }
+
+      .timestamp = to_unix_timestamp(now(), unit: "milliseconds")
+      .router_ip = router_ip_str
+      .src_ip = src_ip_str
+      .dst_ip = dst_ip_str
+      .src_port = src_port_int
+      .dst_port = dst_port_int
+      .protocol = upcase(proto_raw)
+
+  parse_ipfix_v4_csv:
+    type: remap
+    inputs:
+      - ipfix_v4_nfacctd
+    source: |
+      msg = string!(.message)
+      parts = split(msg, ",")
+      if length(parts) < 8 {
+        abort
+      }
+      if parts[0] == "PEER_SRC_IP" {
+        abort
+      }
+
+      router_ip_str = strip_whitespace(string(parts[0]) ?? "")
+      src_ip_str = strip_whitespace(string(parts[1]) ?? "")
+      dst_ip_str = strip_whitespace(string(parts[2]) ?? "")
+      src_port_int = to_int(strip_whitespace(string(parts[3]) ?? "0")) ?? 0
+      dst_port_int = to_int(strip_whitespace(string(parts[4]) ?? "0")) ?? 0
+      proto_raw = strip_whitespace(string(parts[5]) ?? "unknown")
+      nat_src_ip_str = strip_whitespace(string(parts[6]) ?? "")
+      nat_src_port_int = to_int(strip_whitespace(string(parts[7]) ?? "0")) ?? 0
+
+      if contains(src_ip_str, ":") || contains(dst_ip_str, ":") || contains(nat_src_ip_str, ":") {
+        abort
+      }
+      if src_ip_str == "0.0.0.0" || dst_ip_str == "0.0.0.0" || nat_src_ip_str == "" {
+        abort
+      }
+
+      # Optional: discard internal NAT IP prefix, e.g. if starts_with(nat_src_ip_str, "198.51.100.") { abort }
+
+      private_v4 = ["10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12", "100.64.0.0/10"]
+      is_dst_priv, priv_err = ip_cidr_contains(private_v4, dst_ip_str)
+      if priv_err != null || is_dst_priv == true {
+        abort
+      }
+
+      if nat_src_ip_str == src_ip_str || nat_src_port_int == 0 {
+        abort
+      }
+
+      .timestamp = to_unix_timestamp(now(), unit: "milliseconds")
+      .router_ip = router_ip_str
+      .src_ip = src_ip_str
+      .src_port = src_port_int
+      .nat_src_ip = nat_src_ip_str
+      .nat_src_port = nat_src_port_int
+      .dst_ip = dst_ip_str
+      .dst_port = dst_port_int
+      .protocol = upcase(proto_raw)
+
+sinks:
+  clickhouse_v6_out:
+    type: clickhouse
+    inputs:
+      - parse_ipfix_v6_csv
+    endpoint: http://127.0.0.1:8123
+    database: nat_logs
+    table: connections_v6
+    skip_unknown_fields: true
+    auth:
+      strategy: basic
+      user: default
+      password: ""
+    buffer:
+      type: disk
+      max_size: 5368709120
+    batch:
+      max_events: 50000
+      timeout_secs: 2
+
+  clickhouse_v4_out:
+    type: clickhouse
+    inputs:
+      - parse_ipfix_v4_csv
+    endpoint: http://127.0.0.1:8123
+    database: nat_logs
+    table: translations
+    skip_unknown_fields: true
+    auth:
+      strategy: basic
+      user: default
+      password: ""
+    buffer:
+      type: disk
+      max_size: 5368709120
+    batch:
+      max_events: 50000
+      timeout_secs: 2

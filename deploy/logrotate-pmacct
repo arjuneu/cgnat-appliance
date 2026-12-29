@@ -1,0 +1,9 @@
+/var/log/nat/*.csv {
+    size 200M
+    rotate 2
+    missingok
+    notifempty
+    copytruncate
+    compress
+    delaycompress
+}

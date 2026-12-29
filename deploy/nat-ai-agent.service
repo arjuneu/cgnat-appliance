@@ -1,0 +1,16 @@
+[Unit]
+Description=NAT & CGNAT AI Network Intelligence & Lawful Interception Assistant
+After=network.target clickhouse-server.service
+
+[Service]
+EnvironmentFile=/etc/nat-ai-agent.env
+Type=simple
+User=root
+WorkingDirectory=/opt/nat-ai-agent
+ExecStart=/opt/nat-ai-agent/venv/bin/python3 /opt/nat-ai-agent/main.py
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

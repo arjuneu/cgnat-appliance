@@ -2,7 +2,7 @@
 
 Reproducible installer for a fresh **Debian 12 (bookworm)** container running:
 - **ClickHouse** (`nat_logs.translations` and/or `nat_logs.connections_v6`, configurable TTL, `ZSTD(3)`)
-- **pmacct / nfacctd** (shared UDP port, default `2055`)
+- **IPFIX Collector** (shared UDP port, default `2055`)
 - **Vector** (file tail + noise filtering + ClickHouse sinks with 5 GB disk buffers)
 - **nat-ai-agent** (FastAPI web UI on port `8088`)
 

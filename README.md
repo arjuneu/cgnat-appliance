@@ -8,7 +8,7 @@ An enterprise-grade, dual-stack network defense, lawful interception, and CGNAT/
 
 ```
  ┌──────────────────────────────┐      ┌──────────────────────┐      ┌──────────────────────┐
- │  nfacctd (Shared UDP 2055)   │ ──►  │  Vector Pipeline     │ ──►  │ ClickHouse Columnar  │
+ │  IPFIX Collector (UDP 2055) │ ──►  │  Vector Pipeline     │ ──►  │ ClickHouse Columnar  │
  │  IPv4 CGNAT + IPv6 IPFIX     │      │  Filter + 5 GB Disk  │      │  (ZSTD(3) + TTL)     │
  └──────────────────────────────┘      └──────────────────────┘      └──────────┬───────────┘
                                                                                 │
@@ -21,7 +21,7 @@ An enterprise-grade, dual-stack network defense, lawful interception, and CGNAT/
 ```
 
 ### ⚡ Dual-Stack IPv4 + IPv6 Highlights
-* **Unified IPv4 CGNAT & IPv6 IPFIX Pipeline**: Single shared **UDP `2055`** collector (`nfacctd` `print[cgnat]` + `print[v6]`) feeding **Vector** (with noise filtering and 5 GB disk buffers) into separate **ClickHouse** tables (`nat_logs.translations` and `nat_logs.connections_v6`) with `ZSTD(3)` compression and configurable TTL (default **90 days**).
+* **Unified IPv4 CGNAT & IPv6 IPFIX Pipeline**: Single shared **UDP `2055`** IPFIX collector feeding **Vector** (with noise filtering and 5 GB disk buffers) into separate **ClickHouse** tables (`nat_logs.translations` and `nat_logs.connections_v6`) with `ZSTD(3)` compression and configurable TTL (default **90 days**).
 * **Unified Web Console (No Separate UI)**: Native `IPv4` / `IPv6` toggles inside existing views with zero visual bloat:
   * **Server & Telemetry Health**: Combined EPS & active routers, per-family IPv4/IPv6 breakdowns, 2-color stacked protocol bars, and an **IPv4 vs IPv6 Comparison** summary.
   * **Live Logs**: Real-time `IPv4` / `IPv6` flow viewer with color-coded protocol badges (`TCP`, `UDP`, `ICMP`), click-to-filter, and whole-second timestamps.
@@ -46,7 +46,7 @@ An enterprise-grade, dual-stack network defense, lawful interception, and CGNAT/
 ## 🛠️ Quickstart & Deployment
 
 ### Option A: Automated Interactive Installer (Debian 12 LXC — Recommended)
-Spins up a complete dual-stack server (ClickHouse, `nfacctd`, Vector, `logrotate`, Python `venv`, and `nat-ai-agent.service`) on a fresh **Debian 12** container:
+Spins up a complete dual-stack server (ClickHouse, Vector, `logrotate`, Python `venv`, and `nat-ai-agent.service`) on a fresh **Debian 12** container:
 
 ```bash
 apt-get update && apt-get install -y git
@@ -69,7 +69,7 @@ See [`deploy/README.md`](deploy/README.md) and `./deploy/install.sh --help` for 
 * Linux (Debian 12+ / Ubuntu 22.04+ recommended)
 * Python 3.10+
 * ClickHouse Server 23+ (or LTS 25.8 on non-AVX2 CPUs)
-* `pmacct` (`nfacctd`) & Vector
+* Vector (for high-speed Syslog/IPFIX ingestion)
 
 #### 2. Setup
 ```bash

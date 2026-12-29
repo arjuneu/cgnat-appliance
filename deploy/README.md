@@ -31,3 +31,9 @@ MODE=dual TZ_NAME=Asia/Kathmandu IPFIX_PORT=2055 TTL_DAYS=90   EXTRA_V6_CIDRS="2
 ```
 
 Run `./deploy/install.sh --help` to see all options.
+
+## Web GUI Access
+
+- **URL:** `http://<container-ip>:8088/`
+- **Default login:** `admin` / `admin` *(change immediately after first login)*
+- **Roles:** `admin`, `operator`, `viewer`

@@ -101,5 +101,27 @@ sudo systemctl enable --now nat-ai-agent
 
 ---
 
+## 🖥️ Web GUI Access
+
+Once the service is running, open the console in your browser:
+
+```text
+http://<server-ip>:8088/
+```
+
+* **Default credentials** (auto-created on first launch):
+  * **Username:** `admin`
+  * **Password:** `admin`
+  * > **Security note:** Change the default `admin` password immediately after first login.
+* **Available roles:** `admin`, `operator`, `viewer`
+* **Remote access without exposing port `8088`:**
+  ```bash
+  ssh -L 8088:127.0.0.1:8088 root@<server-ip>
+  ```
+  Then open `http://localhost:8088/` in your local browser.
+* For production deployments, place the web console behind an HTTPS reverse proxy (e.g. Nginx/Caddy) and restrict port `8088` to management VLANs.
+
+---
+
 ## 📜 License
 Licensed under the [Apache License, Version 2.0](LICENSE).

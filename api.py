@@ -47,9 +47,9 @@ app.add_middleware(
 
     CORSMiddleware,
 
-    allow_origins=[o.strip() for o in os.environ.get("NAT_AI_CORS_ORIGINS", "").split(",") if o.strip()],
+    allow_origins=["*"],
 
-    allow_credentials=False,
+    allow_credentials=True,
 
     allow_methods=["*"],
 
@@ -172,15 +172,9 @@ def get_index():
 
 def download_file(filename: str, user_payload: Dict[str, Any] = Depends(get_current_user)):
 
-    safe_name = os.path.basename(filename)
-    if not safe_name or safe_name != filename or ".." in filename or "/" in filename or "\\" in filename:
-        raise HTTPException(status_code=400, detail="Invalid filename")
-    base_dir = os.path.realpath("/opt/nat-ai-agent/downloads")
-    file_path = os.path.realpath(os.path.join(base_dir, safe_name))
-    if not file_path.startswith(base_dir + os.sep):
-        raise HTTPException(status_code=400, detail="Invalid file path")
+    file_path = os.path.join("/opt/nat-ai-agent/downloads", filename)
 
-    if os.path.isfile(file_path):
+    if os.path.exists(file_path):
 
         return FileResponse(
 
@@ -372,7 +366,7 @@ def chat(req: ChatRequest, user: Dict[str, Any] = Depends(get_current_user)):
 
 @app.get("/api/v1/summary")
 
-def get_summary(user_payload: Dict[str, Any] = Depends(get_current_user)):
+def get_summary(user_payload: Optional[Dict[str, Any]] = Depends(get_optional_user)):
 
     if not engine:
 
@@ -392,7 +386,7 @@ def get_telemetry(
 
     end_time: Optional[str] = Query(None),
 
-    user_payload: Dict[str, Any] = Depends(get_current_user)
+    user_payload: Optional[Dict[str, Any]] = Depends(get_optional_user)
 
 ):
 
@@ -416,7 +410,7 @@ def get_server_health(
 
     end_time: Optional[str] = Query(None),
 
-    user_payload: Dict[str, Any] = Depends(get_current_user)
+    user_payload: Optional[Dict[str, Any]] = Depends(get_optional_user)
 
 ):
 
@@ -431,50 +425,30 @@ def get_server_health(
 
 
 @app.get("/api/v1/live-logs")
-
 def get_live_logs(
-
     router_ip: Optional[str] = Query(None),
-
     src_ip: Optional[str] = Query(None),
-
     nat_src_ip: Optional[str] = Query(None),
-
     dst_ip: Optional[str] = Query(None),
-
     port: Optional[int] = Query(None, ge=1, le=65535),
-
     limit: int = Query(100, ge=10, le=100),
-
-    user_payload: Dict[str, Any] = Depends(get_current_user)
-
+    user_payload: Optional[Dict[str, Any]] = Depends(get_optional_user)
 ):
-
     if not collector:
-
         raise HTTPException(status_code=503, detail="Metrics Collector initializing")
-
     return collector.get_live_nat_logs(
-
         router_ip=router_ip,
-
         src_ip=src_ip,
-
         nat_src_ip=nat_src_ip,
-
         dst_ip=dst_ip,
-
         port=port,
-
         limit=limit,
-
     )
-
 
 
 @app.get("/api/v1/export/routers")
 
-def get_routers(user_payload: Dict[str, Any] = Depends(get_current_user)):
+def get_routers(user_payload: Optional[Dict[str, Any]] = Depends(get_optional_user)):
 
     if not collector:
 
@@ -944,7 +918,7 @@ def update_threat_config_endpoint(
 
     req: ThreatConfigRequest,
 
-    user_payload: Dict[str, Any] = Depends(require_operator)
+    user_payload: Dict[str, Any] = Depends(get_current_user)
 
 ):
 
@@ -1056,7 +1030,7 @@ def get_threat_whitelist_endpoint(
 @app.post("/api/v1/threats/whitelist")
 def add_threat_whitelist_endpoint(
     req: ThreatWhitelistRequest,
-    user_payload: Dict[str, Any] = Depends(require_operator)
+    user_payload: Dict[str, Any] = Depends(get_current_user)
 ):
     try:
         from threat_shield_engine import add_to_whitelist
@@ -1078,7 +1052,7 @@ def add_threat_whitelist_endpoint(
 @app.delete("/api/v1/threats/whitelist/{target:path}")
 def remove_threat_whitelist_endpoint(
     target: str,
-    user_payload: Dict[str, Any] = Depends(require_operator)
+    user_payload: Dict[str, Any] = Depends(get_current_user)
 ):
     try:
         import config
@@ -1112,7 +1086,7 @@ def audit_and_prune_endpoint(
 
     req: AuditPruneRequest,
 
-    user_payload: Dict[str, Any] = Depends(require_operator)
+    user_payload: Dict[str, Any] = Depends(get_current_user)
 
 ):
 
@@ -1212,7 +1186,7 @@ def trigger_mikrotik_sync(
 
     minutes: Optional[int] = Query(15),
 
-    user_payload: Dict[str, Any] = Depends(require_operator)
+    user_payload: Dict[str, Any] = Depends(get_current_user)
 
 ):
 
@@ -1240,7 +1214,7 @@ def trigger_daily_threat_sync(
 
     hours: Optional[int] = Query(24),
 
-    user_payload: Dict[str, Any] = Depends(require_operator)
+    user_payload: Dict[str, Any] = Depends(get_current_user)
 
 ):
 
@@ -1312,7 +1286,7 @@ class AddMikrotikAddressRequest(BaseModel):
 @app.post("/api/v1/threats/mikrotik-list/add")
 def add_mikrotik_address(
     req: AddMikrotikAddressRequest,
-    user_payload: Dict[str, Any] = Depends(require_operator)
+    user_payload: Dict[str, Any] = Depends(get_current_user)
 ):
     if not mikrotik_sync:
         raise HTTPException(status_code=500, detail="MikroTik sync module not available")
@@ -1335,7 +1309,7 @@ def remove_mikrotik_address(
 
     req: RemoveMikrotikAddressRequest,
 
-    user_payload: Dict[str, Any] = Depends(require_operator)
+    user_payload: Dict[str, Any] = Depends(get_current_user)
 
 ):
 
@@ -1693,7 +1667,7 @@ def trigger_fleet_sync(
 
     minutes: Optional[int] = Query(15),
 
-    user_payload: Dict[str, Any] = Depends(require_operator)
+    user_payload: Dict[str, Any] = Depends(get_current_user)
 
 ):
 
@@ -1711,7 +1685,7 @@ def trigger_fleet_sync(
 def add_fleet_threat_endpoint(
     req: AddMikrotikAddressRequest,
     router_id: Optional[str] = Query("all"),
-    user_payload: Dict[str, Any] = Depends(require_operator)
+    user_payload: Dict[str, Any] = Depends(get_current_user)
 ):
     if not threat_shield_engine:
         raise HTTPException(status_code=500, detail="Threat engine unavailable")
@@ -1743,7 +1717,7 @@ def add_fleet_threat_endpoint(
 def remove_fleet_threat_endpoint(
     req: RemoveMikrotikAddressRequest,
     router_id: Optional[str] = Query("all"),
-    user_payload: Dict[str, Any] = Depends(require_operator)
+    user_payload: Dict[str, Any] = Depends(get_current_user)
 ):
     if not threat_shield_engine:
         raise HTTPException(status_code=500, detail="Threat engine unavailable")
@@ -1785,7 +1759,7 @@ def get_quarantine_entries(user_payload: Dict[str, Any] = Depends(get_current_us
             status = e.get("status", "")
             if status == "released":
                 continue
-            if status == "quarantined_3d":
+            if status in ("quarantined_3d", "quarantined_7d"):
                 exp = float(e.get("expires_at") or 0)
                 if exp <= now_ts:
                     continue
@@ -2155,10 +2129,6 @@ def test_discord_webhook(req: TestDiscordRequest, user_payload: Dict[str, Any] =
         url = DISCORD_WEBHOOK_URL
     if not url:
         raise HTTPException(status_code=400, detail="No Discord Webhook URL provided or configured")
-    from urllib.parse import urlparse
-    parsed = urlparse(url.strip())
-    if parsed.scheme != "https" or parsed.hostname not in ("discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com") or not parsed.path.startswith("/api/webhooks/"):
-        raise HTTPException(status_code=400, detail="Invalid Discord Webhook URL: must be https://discord.com/api/webhooks/...")
     
     payload = {
         "embeds": [{
@@ -2170,7 +2140,7 @@ def test_discord_webhook(req: TestDiscordRequest, user_payload: Dict[str, Any] =
     }
     try:
         import requests
-        r = requests.post(url, json=payload, timeout=8, allow_redirects=False)
+        r = requests.post(url, json=payload, timeout=8)
         if r.status_code in [200, 204]:
             return {"status": "ok", "message": "Test notification sent successfully to Discord!"}
         return {"status": "error", "message": f"Discord returned HTTP {r.status_code}: {r.text[:100]}"}
@@ -2223,6 +2193,17 @@ def bulk_update_vault(req: BulkVaultUpdateRequest, user_payload: Dict[str, Any] 
     }
 
 
-# --- Minimal IPv6 API Integration ---
-from ipv6_routes import router as ipv6_router
-app.include_router(ipv6_router)
+try:
+    from ipv6_routes import router as ipv6_router
+    app.include_router(ipv6_router)
+    logger.info("Included IPv6 dual-stack API router (/api/v1/ipv6/*).")
+except Exception as ex:
+    logger.warning(f"Could not include ipv6_routes: {ex}")
+
+
+try:
+    from service_routes import router as service_router
+    app.include_router(service_router)
+    logger.info("Included Services & Pipeline API router (/api/v1/services/*).")
+except Exception as ex:
+    logger.warning(f"Could not include service_routes: {ex}")

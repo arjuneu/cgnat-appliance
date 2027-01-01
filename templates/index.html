@@ -838,14 +838,14 @@
     <div class="modal-box" style="width: 1180px; max-width: 95vw; max-height: 88vh; display: flex; flex-direction: column;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <h2 style="margin: 0; font-size: 16px; color: var(--text-main);">&#9203; 3-Day Quarantine Shield (<code>scanner</code> list)</h2>
+          <h2 style="margin: 0; font-size: 16px; color: var(--text-main);">&#9203; Fast Quarantine Shield (<code>scanner</code> list: 3d / 7d)</h2>
           <span id="quarantine-count-badge" class="badge-tag amber" style="font-size: 11px; padding: 3px 8px;">0 Active</span>
         </div>
         <button onclick="closeQuarantineModal()" style="background: transparent; border: none; color: var(--text-dim); font-size: 22px; cursor: pointer; line-height: 1;">&times;</button>
       </div>
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 10px; flex-wrap: wrap;">
         <p style="margin: 0; font-size: 12px; color: var(--text-muted);">
-          Destinations quarantined for 3 days after a subscriber exceeded 50k total ports (&ge;10k ports on target). Auto-expires on MikroTik after 72h unless promoted.
+          Destinations quarantined on the originating router (3d for &ge;10k ports, 7d for &ge;60k ports) when a subscriber triggers the fast 15s/3m or 30m scan. Auto-expires unless promoted.
         </p>
         <button class="btn-refresh" onclick="loadQuarantineEntries()" title="Refresh Quarantine List">&#8635; Refresh</button>
       </div>
@@ -1888,7 +1888,7 @@
 
         <span>&#128421;&#65039; Ingestion &amp; NAT Pools</span>
 
-        <span class="badge-tag cyan" style="margin-left: auto; font-size: 9px; padding: 2px 5px;">LIVE</span>
+        
 
       </button>
 
@@ -1898,7 +1898,7 @@
 
         <span>&#128101; Private Pool &amp; Heavy Subs</span>
 
-        <span class="badge-tag purple" style="margin-left: auto; font-size: 9px; padding: 2px 5px;">TOP 100</span>
+        
 
       </button>
 
@@ -1908,7 +1908,7 @@
 
         <span>&#128737;&#65039; Threat Shield</span>
 
-        <span class="badge-tag danger" id="badge-threat-count" style="margin-left: auto; font-size: 9px; padding: 2px 5px;">SYNC</span>
+        <span id="badge-threat-count" style="display:none;"></span>
 
       </button>
 
@@ -1918,17 +1918,17 @@
 
         <span>&#128229; Forensics Exporter</span>
 
-        <span class="badge-tag green" style="margin-left: auto; font-size: 9px; padding: 2px 5px;">XLSX / CSV</span>
+        
 
       </button>
 
 
 
-      <button class="nav-tab-btn" id="tab-btn-system" onclick="switchView('system')" style="border-left: 2px solid var(--cyan);">
+      <button class="nav-tab-btn" id="tab-btn-system" onclick="switchView('system')">
 
         <span>&#9881;&#65039; System Management</span>
 
-        <span class="badge-tag cyan" id="badge-nav-role" style="margin-left: auto; font-size: 9px; padding: 2px 5px;">ADMIN</span>
+        <span id="badge-nav-role" style="display:none;"></span>
 
       </button>
 
@@ -3788,7 +3788,7 @@
 
 
 
-            <span>Systemd Units</span>
+            <button class="btn-refresh" onclick="openServicesConfig()" style="font-size:10.5px; padding:2px 8px;" title="Configure Vector, ClickHouse & Pipeline Services">&#9881;&#65039; Configure</button>
 
 
 
@@ -7243,7 +7243,7 @@
 
           <button class="btn-refresh" id="btn-show-whitelist" onclick="openViewWhitelistModal()" style="font-weight: 600;" title="View Protected Services & Threat Whitelist">&#128304; Protected Services <span id="top-whitelist-badge" class="badge-tag green" style="font-size: 10px; padding: 2px 6px; margin-left: 4px;">0</span></button>
 
-          <button class="btn-refresh" id="btn-show-quarantine" onclick="openQuarantineModal()" style="font-weight: 600; border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;" title="View 3-Day Quarantined Destinations (scanner list)">&#9203; 3-Day Quarantine <span id="top-quarantine-badge" class="badge-tag amber" style="font-size: 10px; padding: 2px 6px; margin-left: 4px;">0</span></button>
+          <button class="btn-refresh" id="btn-show-quarantine" onclick="openQuarantineModal()" style="font-weight: 600; border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;" title="View 3d/7d Quarantined Destinations (scanner list)">&#9203; Quarantine <span id="top-quarantine-badge" class="badge-tag amber" style="font-size: 10px; padding: 2px 6px; margin-left: 4px;">0</span></button>
 
           <button class="btn-refresh" onclick="loadThreatData()">&#8635; Refresh</button>
 
@@ -7580,11 +7580,12 @@
 
           <button class="btn-refresh" id="btn-sub-aikeys" onclick="switchSystemSubTab('aikeys')" style="font-weight: 600;">&#128273; AI API Keys</button>
 
-          <button class="btn-refresh" id="btn-sub-routers" onclick="switchSystemSubTab('routers')" style="font-weight: 600;">&#128225; Routers Management</button>
+          <button class="btn-refresh" id="btn-sub-routers" onclick="switchSystemSubTab('routers')" style="font-weight: 600;">&#128225; Routers</button>
 
-          <button class="btn-refresh" id="btn-sub-radius" onclick="switchSystemSubTab('radius')" style="font-weight: 600;">&#127970; Radius Management</button>
+          <button class="btn-refresh" id="btn-sub-radius" onclick="switchSystemSubTab('radius')" style="font-weight: 600;">&#127970; Radius</button>
 
           <button class="btn-refresh" id="btn-sub-discord" onclick="switchSystemSubTab('discord')" style="font-weight: 600;">&#128227; Discord Channel</button>
+          <button class="btn-refresh" id="btn-sub-services" onclick="switchSystemSubTab('services')" style="font-weight: 600;">&#9881;&#65039; System Services</button>
 
         </div>
 
@@ -7648,110 +7649,31 @@
 
 
 
-        <div class="dual-grid">
-
-          <!-- Left: User Accounts Table -->
-
-          <div class="section-card">
-
-            <div class="section-title">
-
-              <span>&#128100; Registered User Accounts</span>
-
+        <div class="section-card">
+          <div class="section-title">
+            <span>&#128100; Registered User Accounts</span>
+            <div style="display:flex; gap:6px; align-items:center;">
               <button class="btn-refresh" onclick="loadUsersList()" style="font-size: 11px; padding: 2px 8px;">&#8635; Refresh</button>
-
+              <button class="btn-refresh" onclick="openAddUserModal()" style="font-size: 11px; padding: 2px 8px;">+ Add User</button>
             </div>
-
-            <div class="table-container" style="max-height: 380px;">
-
-              <table class="data-table">
-
-                <thead>
-
-                  <tr>
-
-                    <th>Username</th>
-
-                    <th>Role</th>
-
-                    <th>Created</th>
-
-                    <th>Last Login</th>
-
-                    <th style="text-align: right;">Actions</th>
-
-                  </tr>
-
-                </thead>
-
-                <tbody id="tbody-users">
-
-                  <tr><td colspan="5" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading users...</td></tr>
-
-                </tbody>
-
-              </table>
-
-            </div>
-
           </div>
-
-
-
-          <!-- Right: Create New User Form -->
-
-          <div class="section-card">
-
-            <div class="section-title"><span>&#10010; Create New User Account</span></div>
-
-            <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: 8px; padding: 18px;">
-
-              <div class="form-group">
-
-                <label>Username</label>
-
-                <input type="text" id="new-user-username" class="form-control" placeholder="e.g. operator1" />
-
-              </div>
-
-              <div class="form-group">
-
-                <label>Initial Password</label>
-
-                <input type="password" id="new-user-password" class="form-control" placeholder="Strong temporary password" />
-
-              </div>
-
-              <div class="form-group">
-
-                <label>Role &amp; Permissions</label>
-
-                <select id="new-user-role" class="form-control">
-
-                  <option value="operator" selected>Operator (View Telemetry, Forensics, &amp; Threats)</option>
-
-                  <option value="admin">Administrator (Full Access &amp; Config Vault)</option>
-
-                  <option value="viewer">Viewer (Read-Only Telemetry)</option>
-
-                </select>
-
-              </div>
-
-              <div id="create-user-status" style="font-size: 12px; margin-bottom: 12px; display: none;"></div>
-
-              <button class="btn-action primary" style="width: 100%; justify-content: center; height: 38px; margin-top: 8px;" onclick="submitCreateUser()">
-
-                <span>+ Create Account</span>
-
-              </button>
-
-            </div>
-
+          <div class="table-container" style="max-height: 420px;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Username</th>
+                  <th>Role</th>
+                  <th>Created</th>
+                  <th>Last Login</th>
+                  <th style="text-align: right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-users">
+                <tr><td colspan="5" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading users...</td></tr>
+              </tbody>
+            </table>
           </div>
-
         </div>
-
       </div>
 
 
@@ -7764,100 +7686,34 @@
 
       <div id="sec-sys-aikeys" class="sys-sub-section" style="display: none;">
 
-        <div class="dual-grid">
-
-          <!-- Left: Key Pool Priority List -->
-
-          <div class="section-card" style="flex: 1.4;">
-
-            <div class="section-title">
-
-              <span>&#128273; Gemini AI Key Pool (AES-256 Encrypted Vault)</span>
-
+        <div class="section-card">
+          <div class="section-title">
+            <span>&#128273; Gemini AI Key Pool (AES-256 Encrypted Vault)</span>
+            <div style="display:flex; gap:6px; align-items:center;">
               <button class="btn-refresh" onclick="testAllAIKeys()" style="font-size: 11px; padding: 2px 8px;">&#128260; Test All Keys</button>
-
+              <button class="btn-refresh" onclick="openAddAIKeyModal()" style="font-size: 11px; padding: 2px 8px;">+ Add API Key</button>
             </div>
-
-            <p style="font-size: 12px; color: var(--text-dim); margin-top: -6px; margin-bottom: 12px;">
-
-              Evaluated in exact priority order (<strong>Key #1 &rarr; Key #2 &rarr; Key #3</strong>) with automatic 429 quota failover to the next active key or offline classifier.
-
-            </p>
-
-            <div class="table-container" style="max-height: 380px;">
-
-              <table class="data-table">
-
-                <thead>
-
-                  <tr>
-
-                    <th style="width: 45px; text-align: center;">Order</th>
-
-                    <th>Account / Friendly Name</th>
-
-                    <th>Masked Token</th>
-
-                    <th style="text-align: center;">Status</th>
-
-                    <th style="text-align: right; width: 180px;">Priority &amp; Actions</th>
-
-                  </tr>
-
-                </thead>
-
-                <tbody id="tbody-ai-keys">
-
-                  <tr><td colspan="5" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading encrypted keys...</td></tr>
-
-                </tbody>
-
-              </table>
-
-            </div>
-
           </div>
-
-
-
-          <!-- Right: Add New Key Form -->
-
-          <div class="section-card">
-
-            <div class="section-title"><span>&#10010; Add Google Gemini API Key</span></div>
-
-            <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: 8px; padding: 18px;">
-
-              <div class="form-group">
-
-                <label>Account / Friendly Name</label>
-
-                <input type="text" id="input-new-key-name" class="form-control" placeholder="e.g. Account 1 (Pro 5TB Tier)" />
-
-              </div>
-
-              <div class="form-group">
-
-                <label>Gemini API Key Token</label>
-
-                <input type="password" id="input-new-key-token" class="form-control" placeholder="AIzaSy... or AQ.Ab8..." />
-
-              </div>
-
-              <div id="add-key-status" style="font-size: 12px; margin-bottom: 12px; display: none;"></div>
-
-              <button class="btn-action primary" style="width: 100%; justify-content: center; height: 38px; margin-top: 8px;" onclick="submitAddNewAIKey()">
-
-                <span>+ Add to Key Pool</span>
-
-              </button>
-
-            </div>
-
+          <p style="font-size: 12px; color: var(--text-dim); margin-top: -6px; margin-bottom: 12px;">
+            Evaluated in exact priority order (<strong>Key #1 &rarr; Key #2 &rarr; Key #3</strong>) with automatic 429 quota failover to the next active key or offline classifier.
+          </p>
+          <div class="table-container" style="max-height: 420px;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width: 45px; text-align: center;">Order</th>
+                  <th>Account / Friendly Name</th>
+                  <th>Masked Token</th>
+                  <th style="text-align: center;">Status</th>
+                  <th style="text-align: right; width: 180px;">Priority &amp; Actions</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-ai-keys">
+                <tr><td colspan="5" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading encrypted keys...</td></tr>
+              </tbody>
+            </table>
           </div>
-
         </div>
-
       </div>
 
 
@@ -7870,172 +7726,34 @@
 
       <div id="sec-sys-routers" class="sys-sub-section" style="display: none;">
 
-        <div class="dual-grid">
-
-          <!-- Left: Configured Fleet Table -->
-
-          <div class="section-card" style="flex: 1.4;">
-
-            <div class="section-title">
-
-              <span>&#128225; Configured Multi-Vendor Router Fleet</span>
-
+        <div class="section-card">
+          <div class="section-title">
+            <span>&#128225; Configured Multi-Vendor Router Fleet</span>
+            <div style="display:flex; gap:6px; align-items:center;">
               <button class="btn-refresh" onclick="loadRoutersList()" style="font-size: 11px; padding: 2px 8px;">&#8635; Refresh</button>
-
+              <button class="btn-refresh" onclick="openAddRouterModal()" style="font-size: 11px; padding: 2px 8px;">+ Add Router</button>
             </div>
-
-            <div class="table-container" style="max-height: 380px;">
-
-              <table class="data-table">
-
-                <thead>
-
-                  <tr>
-
-                    <th>Router &amp; Customer Name</th>
-
-                    <th>Vendor</th>
-
-                    <th>Port</th>
-
-                    <th>User</th>
-
-                    <th>Blocklist</th>
-
-                    <th>Sync</th>
-
-                    <th>Status</th>
-
-                    <th style="text-align: right;">Actions</th>
-
-                  </tr>
-
-                </thead>
-
-                <tbody id="tbody-routers-fleet">
-
-                  <tr><td colspan="8" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading router fleet...</td></tr>
-
-                </tbody>
-
-              </table>
-
-            </div>
-
           </div>
-
-
-
-          <!-- Right: Add / Edit Router Form -->
-
-          <div class="section-card">
-
-            <div class="section-title"><span id="router-form-title">&#10010; Add Router to Fleet</span></div>
-
-            <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); border-radius: 8px; padding: 18px;">
-
-              <div class="form-group">
-
-                <label>🏷️ Router Name / Customer Identifier</label>
-
-                <input type="text" id="input-router-name" class="form-control" placeholder="e.g. NAT-MX-1036_2 or Kathmandu Core" />
-
-              </div>
-
-              <div class="form-group">
-
-                <label>🌐 Router IP / Hostname</label>
-
-                <input type="text" id="input-router-ip" class="form-control" placeholder="e.g. 192.0.2.1" />
-
-              </div>
-
-              <div style="display: grid; grid-template-columns: 1.5fr 1fr; gap: 10px;">
-
-                <div class="form-group">
-
-                  <label>Vendor OS</label>
-
-                  <select id="select-router-vendor" class="form-control">
-
-                    <option value="mikrotik" selected>MikroTik (RouterOS SSH)</option>
-
-                    <option value="juniper">Juniper (Junos OS SSH)</option>
-
-                    <option value="huawei">Huawei (VRP / ME60 / NE40)</option>
-
-                    <option value="cisco">Cisco (IOS-XR / ASR)</option>
-
-                    <option value="generic">Generic Linux (iptables / nft)</option>
-
-                  </select>
-
-                </div>
-
-                <div class="form-group">
-
-                  <label>SSH Port</label>
-
-                  <input type="number" id="input-router-port" class="form-control" value="22" />
-
-                </div>
-
-              </div>
-
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-
-                <div class="form-group">
-
-                  <label>SSH Username</label>
-
-                  <input type="text" id="input-router-user" class="form-control" value="natlog" />
-
-                </div>
-
-                <div class="form-group">
-
-                  <label>SSH Password</label>
-
-                  <input type="password" id="input-router-pass" class="form-control" placeholder="Password" />
-
-                </div>
-
-              </div>
-
-              <div class="form-group">
-
-                <label>Address-List / ACL Target</label>
-
-                <input type="text" id="input-router-list" class="form-control" value="scanner" />
-
-              </div>
-
-              <div class="form-group" style="margin-top: 10px; margin-bottom: 12px;">
-
-                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-
-                  <input type="checkbox" id="input-router-sync" checked style="accent-color: var(--cyan); width: 16px; height: 16px;" />
-
-                  <span style="font-size: 13px; font-weight: 500;">🛡️ Add to Threat Shield Sync</span>
-
-                </label>
-
-              </div>
-
-              <div id="router-add-status" style="font-size: 12px; margin-bottom: 12px; display: none;"></div>
-
-              <button class="btn-action primary" style="width: 100%; justify-content: center; height: 38px; margin-top: 6px;" onclick="submitSaveRouter()">
-
-                <span id="btn-save-router-text">&#10010; Save Router to Fleet</span>
-
-              </button>
-
-            </div>
-
+          <div class="table-container" style="max-height: 420px;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Router &amp; Customer Name</th>
+                  <th>Vendor</th>
+                  <th>Port</th>
+                  <th>User</th>
+                  <th>Blocklist</th>
+                  <th>Sync</th>
+                  <th>Status</th>
+                  <th style="text-align: right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-routers-fleet">
+                <tr><td colspan="8" style="text-align: center; color: var(--text-dim); padding: 24px;">Loading router fleet...</td></tr>
+              </tbody>
+            </table>
           </div>
-
         </div>
-
       </div>
 
 
@@ -8356,11 +8074,481 @@
 
 
 
-    </div>
+    
+      <!-- =================================================================== -->
+      <!-- SUB-SECTION 6: SERVICES & PIPELINE CONFIGURATION -->
+      <!-- =================================================================== -->
+      <div id="sec-sys-services" class="sys-sub-section" style="display: none;">
+
+        <!-- 1. Systemd Units & Lifecycle -->
+        <div class="section-card" style="margin-bottom: 20px;">
+          <div class="section-title">
+            <span>&#128737;&#65039; Core Systemd Services &amp; Lifecycle</span>
+            <button class="btn-refresh" onclick="loadServicesDashboard()" style="font-size: 11px; padding: 2px 10px;">&#8635; Refresh All</button>
+          </div>
+          <div class="table-container" style="overflow-x: hidden;">
+            <table class="data-table" style="width: 100%; table-layout: fixed;">
+              <thead>
+                <tr>
+                  <th style="width: 24%;">Service Unit</th>
+                  <th style="width: 14%;">Status</th>
+                  <th style="width: 7%; text-align: right;">PID</th>
+                  <th style="width: 9%; text-align: right;">Memory</th>
+                  <th style="width: 7%; text-align: center;">Restarts</th>
+                  <th style="width: 18%;">Active Since</th>
+                  <th style="width: 21%; text-align: right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-services-units">
+                <tr><td colspan="7" style="text-align:center; color: var(--text-dim); padding: 16px;">Loading service status...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Panel: Vector -->
+        <div id="svc-panel-vector" class="svc-detail-panel" style="display:none; margin-bottom:20px;">
+          <div class="section-card">
+            <div class="section-title">
+              <span>&#128200; Vector Pipeline</span>
+              <span id="vec-api-badge" class="badge-tag green" style="font-size: 10px;">Vector API (gRPC): --</span>
+            </div>
+
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+              <!-- Left Column: IPv4 -->
+              <div style="display:flex; flex-direction:column; gap:10px;">
+                <div style="font-size:11.5px; font-weight:600; color:var(--cyan); border-bottom:1px solid var(--border-color); padding-bottom:4px;">IPv4 Pipeline</div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv4 Sink Batch Max Events <span title="Maximum IPv4 NAT log rows Vector groups together before writing to ClickHouse." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <input type="number" id="vec-v4-batch-events" class="form-control" min="100" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv4 Sink Batch Timeout (s) <span title="Maximum seconds Vector waits before flushing a partial IPv4 batch." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <input type="number" id="vec-v4-batch-timeout" class="form-control" min="1" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv4 Buffer Type <span title="Where Vector queues unsent IPv4 logs if ClickHouse is busy. Disk survives restarts; Memory is faster." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <select id="vec-v4-buf-type" class="form-control">
+                    <option value="disk">disk (Persistent)</option>
+                    <option value="memory">memory (Fast)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv4 Buffer Max Size (MB) <span title="Maximum disk or memory space for queued unsent IPv4 logs." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <input type="number" id="vec-v4-buf-mb" class="form-control" min="10" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv4 Source CSV Path <span title="File path Vector tails for incoming IPv4 NAT logs." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <input type="text" id="vec-v4-src-path" class="form-control" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv4 Read Mode <span title="end = only read new lines after Vector starts; beginning = re-read entire CSV file." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <select id="vec-v4-read-from" class="form-control">
+                    <option value="end">end (New lines only)</option>
+                    <option value="beginning">beginning (Full file)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv4 Noise CIDRs (comma-separated) <span title="IPv4 destination subnets to ignore and drop before saving to ClickHouse." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <input type="text" id="vec-v4-cidrs" class="form-control" placeholder="10.0.0.0/8, 192.168.0.0/16, ..." />
+                </div>
+              </div>
+
+              <!-- Right Column: IPv6 -->
+              <div style="display:flex; flex-direction:column; gap:10px;">
+                <div style="font-size:11.5px; font-weight:600; color:var(--cyan); border-bottom:1px solid var(--border-color); padding-bottom:4px;">IPv6 Pipeline</div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv6 Sink Batch Max Events <span title="Maximum IPv6 flow rows Vector groups together before writing to ClickHouse." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <input type="number" id="vec-v6-batch-events" class="form-control" min="100" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv6 Sink Batch Timeout (s) <span title="Maximum seconds Vector waits before flushing a partial IPv6 batch." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <input type="number" id="vec-v6-batch-timeout" class="form-control" min="1" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv6 Buffer Type <span title="Where Vector queues unsent IPv6 logs if ClickHouse is busy." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <select id="vec-v6-buf-type" class="form-control">
+                    <option value="disk">disk (Persistent)</option>
+                    <option value="memory">memory (Fast)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv6 Buffer Max Size (MB) <span title="Maximum disk or memory space for queued unsent IPv6 logs." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <input type="number" id="vec-v6-buf-mb" class="form-control" min="10" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv6 Source CSV Path <span title="File path Vector tails for incoming IPv6 flow logs." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <input type="text" id="vec-v6-src-path" class="form-control" />
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv6 Read Mode <span title="end = only read new lines after Vector starts; beginning = re-read entire CSV file." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <select id="vec-v6-read-from" class="form-control">
+                    <option value="end">end (New lines only)</option>
+                    <option value="beginning">beginning (Full file)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" style="font-size:11px;">IPv6 Noise CIDRs (comma-separated) <span title="IPv6 source or destination subnets to ignore and drop before saving to ClickHouse." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                  <input type="text" id="vec-v6-cidrs" class="form-control" placeholder="fe80::/10, ff00::/8, ..." />
+                </div>
+              </div>
+            </div>
+
+            <!-- Shared Settings -->
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+              <div>
+                <label class="form-label" style="font-size:11px;">Compression (v4 &amp; v6) <span title="Compresses log batches before sending to ClickHouse to save disk and network I/O." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <select id="vec-compression" class="form-control">
+                  <option value="none">none</option>
+                  <option value="gzip">gzip</option>
+                  <option value="lz4">lz4</option>
+                  <option value="snappy">snappy</option>
+                </select>
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Sink Request Concurrency <span title="How many parallel HTTP write requests Vector can send to ClickHouse at once." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="vec-concurrency" class="form-control" min="1" max="32" />
+              </div>
+            </div>
+
+            <div id="vec-status-msg" style="font-size: 11.5px; margin-bottom: 10px; display:none;"></div>
+            <div style="display:flex; gap:8px; margin-bottom: 12px;">
+              <button class="btn-refresh" style="flex:1; justify-content:center; height:36px;" onclick="saveVectorConfig(true)">&#9989; Validate (Dry-Run)</button>
+              <button class="btn-action" style="flex:1; justify-content:center; height:36px;" onclick="saveVectorConfig(false)">&#128190; Apply &amp; Reload Vector</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel: ClickHouse -->
+        <div id="svc-panel-clickhouse-server" class="svc-detail-panel" style="display:none; margin-bottom:20px;">
+          <div class="section-card" style="margin-bottom: 16px;">
+            <div class="section-title">
+              <span>&#128452;&#65039; ClickHouse Guardrails &amp; Retention</span>
+            </div>
+
+            <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 12px;">
+              <div>
+                <label class="form-label" style="font-size:11px;">Max Query RAM (GB) <span title="Maximum memory a single ClickHouse query can use before being stopped." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="ch-max-mem-gb" class="form-control" min="1" step="0.5" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Max Exec Time (s) <span title="Maximum seconds a single ClickHouse query can run before timing out." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="ch-max-exec-sec" class="form-control" min="5" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Max Threads <span title="Maximum CPU threads ClickHouse can use for a single query." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="ch-max-threads" class="form-control" min="1" max="64" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Max Concurrent Queries <span title="Maximum simultaneous queries ClickHouse will run across all users." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="ch-max-concurrent" class="form-control" min="10" max="1000" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Merge Pool Threads <span title="Background threads ClickHouse uses to merge data parts on disk (background_pool_size)." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="ch-bg-pool" class="form-control" min="2" max="64" />
+              </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+              <div>
+                <label class="form-label" style="font-size:11px;">IPv4 Retention TTL (Days, optional) <span title="Automatically deletes IPv4 NAT logs older than this many days. Leave blank to keep current." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="ch-ttl-v4" class="form-control" min="1" placeholder="Leave blank to keep current" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">IPv6 Retention TTL (Days, optional) <span title="Automatically deletes IPv6 logs older than this many days. Leave blank to keep current." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="ch-ttl-v6" class="form-control" min="1" placeholder="Leave blank to keep current" />
+              </div>
+            </div>
+
+            <div id="ch-status-msg" style="font-size: 11.5px; margin-bottom: 10px; display:none;"></div>
+            <button class="btn-action" style="width:100%; justify-content:center; height:36px; margin-bottom:14px;" onclick="saveClickhouseConfig()">&#128190; Apply ClickHouse Limits &amp; Reload</button>
+
+            <div style="font-size:11.5px; font-weight:600; margin-bottom:6px;">Table Storage, TTL &amp; Partitions</div>
+            <div class="table-container" style="max-height:190px;">
+              <table class="data-table" style="font-size:11.5px;">
+                <thead>
+                  <tr>
+                    <th>Table</th>
+                    <th>Rows</th>
+                    <th>Compressed</th>
+                    <th>Parts</th>
+                    <th>TTL</th>
+                    <th style="text-align:right;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-ch-tables">
+                  <tr><td colspan="6" style="text-align:center; color:var(--text-dim);">Loading...</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div id="ch-partitions-box" style="display:none; margin-top:12px; padding-top:10px; border-top:1px solid var(--border-color);">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <span id="ch-partitions-title" style="font-size:11.5px; font-weight:600;">Partitions</span>
+                <button class="btn-refresh" style="font-size:10.5px; padding:2px 8px;" onclick="document.getElementById('ch-partitions-box').style.display='none'">Close</button>
+              </div>
+              <div class="table-container" style="max-height:180px;">
+                <table class="data-table" style="font-size:11px;">
+                  <thead>
+                    <tr>
+                      <th>Partition</th>
+                      <th>Rows</th>
+                      <th>Compressed</th>
+                      <th>Parts</th>
+                      <th style="text-align:right;">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-ch-partitions"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-title">
+              <span>&#9889; Running ClickHouse Queries (<code>system.processes</code>)</span>
+              <button class="btn-refresh" onclick="loadClickhouseQueries()" style="font-size: 11px; padding: 2px 10px;">&#8635; Refresh</button>
+            </div>
+            <div class="table-container" style="max-height:200px;">
+              <table class="data-table" style="font-size:11.5px;">
+                <thead>
+                  <tr>
+                    <th>Query ID</th>
+                    <th>User</th>
+                    <th>Elapsed (s)</th>
+                    <th>Read Rows</th>
+                    <th>Preview</th>
+                    <th style="text-align:right;">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-ch-queries">
+                  <tr><td colspan="6" style="text-align:center; color:var(--text-dim);">Loading...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel: NAT AI Agent -->
+        <div id="svc-panel-nat-ai-agent" class="svc-detail-panel" style="display:none; margin-bottom:20px;">
+          <div class="section-card">
+            <div class="section-title">
+              <span>&#128737;&#65039; CGNAT AI Network Intelligence Settings</span>
+            </div>
+
+            <div style="font-size:11.5px; font-weight:600; color:var(--cyan); margin-bottom:6px;">ISP &amp; Protected Network Pools</div>
+            <div style="display:grid; grid-template-columns: 1fr 1.5fr 1.5fr; gap: 10px; margin-bottom: 12px;">
+              <div>
+                <label class="form-label" style="font-size:11px;">ISP Name <span title="Organization name shown in the web dashboard and forensic exports." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="text" id="cfg-isp-name" class="form-control" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">ISP Public Pools (CIDRs) <span title="Comma-separated public NAT IP pools protected from accidental blocking." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="text" id="cfg-public-pools" class="form-control" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">CGNAT Subscriber Pools (CIDRs) <span title="Comma-separated private/CGNAT subscriber pools protected from blocking." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="text" id="cfg-cgnat-pools" class="form-control" />
+              </div>
+            </div>
+
+            <div style="font-size:11.5px; font-weight:600; color:var(--cyan); margin-bottom:6px;">Anomaly Thresholds &amp; Runtime</div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+              <div>
+                <label class="form-label" style="font-size:11px;">Scan Interval (s) <span title="How often (in seconds) the background AI scanner checks ClickHouse traffic." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="cfg-scan-interval" class="form-control" min="30" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Port Exhaustion Threshold <span title="Active translated ports on a public NAT IP that triggers a warning." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="cfg-port-exhaust" class="form-control" min="1000" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Private IP Flow Threshold <span title="Minimum outbound flows from one subscriber private IP before flagging." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="cfg-priv-flow" class="form-control" min="100" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Private IP Target Threshold <span title="Minimum distinct external destination IPs contacted by one subscriber before flagging." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="cfg-priv-target" class="form-control" min="10" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">Server Timezone <span title="Timezone used for timestamps, daily exports, and dashboard filters." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="text" id="cfg-timezone" class="form-control" placeholder="Asia/Kathmandu" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">AI Offline Fallback <span title="Uses built-in heuristic rules if the cloud Gemini AI API is unreachable." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <select id="cfg-ai-fallback" class="form-control">
+                  <option value="false">Disabled</option>
+                  <option value="true">Enabled</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="font-size:11.5px; font-weight:600; color:var(--cyan); margin-bottom:6px;">ClickHouse Connection &amp; API Binding</div>
+            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px;">
+              <div>
+                <label class="form-label" style="font-size:11px;">ClickHouse Host <span title="Hostname or IP of the ClickHouse HTTP endpoint used by the web agent." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="text" id="cfg-ch-host" class="form-control" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">ClickHouse Port <span title="HTTP port of ClickHouse (default 8123)." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="cfg-ch-port" class="form-control" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">ClickHouse DB <span title="ClickHouse database name storing NAT logs (default nat_logs)." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="text" id="cfg-ch-db" class="form-control" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">ClickHouse User <span title="Username for ClickHouse HTTP queries." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="text" id="cfg-ch-user" class="form-control" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">ClickHouse Password <span title="Password for ClickHouse HTTP queries (leave unchanged if masked)." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="password" id="cfg-ch-pass" class="form-control" placeholder="(unchanged)" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">API Bind Host <span title="IP address the FastAPI web server listens on (0.0.0.0 for all interfaces)." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="text" id="cfg-api-host" class="form-control" />
+              </div>
+              <div>
+                <label class="form-label" style="font-size:11px;">API Bind Port <span title="TCP port the web dashboard and API listen on (default 8088)." style="display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; background:rgba(6,182,212,0.16); color:var(--cyan); font-size:9.5px; font-weight:700; cursor:help; margin-left:4px; vertical-align:middle;">i</span></label>
+                <input type="number" id="cfg-api-port" class="form-control" />
+              </div>
+            </div>
+
+            <div id="cfg-status-msg" style="font-size:11.5px; margin-bottom:8px; display:none;"></div>
+            <button class="btn-action green" style="width:100%; justify-content:center; height:36px;" onclick="saveApplianceThresholds()">&#128190; Save Settings to Vault</button>
+          </div>
+        </div>
+      </div>
+
+</div>
 
   </div><!-- closing content-container -->
 
 
+
+
+
+  <!-- Add User Modal -->
+  <div id="modal-add-user" class="modal-overlay" style="display: none; z-index: 99999;">
+    <div class="modal-box" style="width: 440px; max-width: 95vw;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="margin:0; font-size:16px;">&#10010; Create New User Account</h2>
+        <button class="btn-refresh" onclick="closeAddUserModal()" style="padding:2px 8px;">&times;</button>
+      </div>
+      <div class="form-group">
+        <label>Username</label>
+        <input type="text" id="new-user-username" class="form-control" placeholder="e.g. operator1" />
+      </div>
+      <div class="form-group">
+        <label>Initial Password</label>
+        <input type="password" id="new-user-password" class="form-control" placeholder="Strong temporary password" />
+      </div>
+      <div class="form-group">
+        <label>Role &amp; Permissions</label>
+        <select id="new-user-role" class="form-control">
+          <option value="operator" selected>Operator (View Telemetry, Forensics, &amp; Threats)</option>
+          <option value="admin">Administrator (Full Access &amp; Config Vault)</option>
+          <option value="viewer">Viewer (Read-Only Telemetry)</option>
+        </select>
+      </div>
+      <div id="create-user-status" style="font-size: 12px; margin-bottom: 12px; display: none;"></div>
+      <button class="btn-action primary" style="width: 100%; justify-content: center; height: 38px; margin-top: 8px;" onclick="submitCreateUser()">
+        <span>+ Create Account</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Add Gemini AI Key Modal -->
+  <div id="modal-add-aikey" class="modal-overlay" style="display: none; z-index: 99999;">
+    <div class="modal-box" style="width: 460px; max-width: 95vw;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="margin:0; font-size:16px;">&#10010; Add Google Gemini API Key</h2>
+        <button class="btn-refresh" onclick="closeAddAIKeyModal()" style="padding:2px 8px;">&times;</button>
+      </div>
+      <div class="form-group">
+        <label>Account / Friendly Name</label>
+        <input type="text" id="input-new-key-name" class="form-control" placeholder="e.g. Account 1 (Pro 5TB Tier)" />
+      </div>
+      <div class="form-group">
+        <label>Gemini API Key Token</label>
+        <input type="password" id="input-new-key-token" class="form-control" placeholder="AIzaSy... or AQ.Ab8..." />
+      </div>
+      <div id="add-key-status" style="font-size: 12px; margin-bottom: 12px; display: none;"></div>
+      <button class="btn-action primary" style="width: 100%; justify-content: center; height: 38px; margin-top: 8px;" onclick="submitAddNewAIKey()">
+        <span>+ Add to Key Pool</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Add / Edit Router Modal -->
+  <div id="modal-add-router" class="modal-overlay" style="display: none; z-index: 99999;">
+    <div class="modal-box" style="width: 520px; max-width: 95vw; max-height: 90vh; overflow-y: auto;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 id="router-form-title" style="margin:0; font-size:16px;">&#10010; Add Router to Fleet</h2>
+        <button class="btn-refresh" onclick="closeAddRouterModal()" style="padding:2px 8px;">&times;</button>
+      </div>
+      <div class="form-group">
+        <label>&#127991;&#65039; Router Name / Customer Identifier</label>
+        <input type="text" id="input-router-name" class="form-control" placeholder="e.g. NAT-MX-1036_2 or Core Router" />
+      </div>
+      <div class="form-group">
+        <label>&#127760; Router IP / Hostname</label>
+        <input type="text" id="input-router-ip" class="form-control" placeholder="e.g. 192.0.2.1" />
+      </div>
+      <div style="display: grid; grid-template-columns: 1.5fr 1fr; gap: 10px;">
+        <div class="form-group">
+          <label>Vendor OS</label>
+          <select id="select-router-vendor" class="form-control">
+            <option value="mikrotik" selected>MikroTik (RouterOS SSH)</option>
+            <option value="juniper">Juniper (Junos OS SSH)</option>
+            <option value="huawei">Huawei (VRP / ME60 / NE40)</option>
+            <option value="cisco">Cisco (IOS-XR / ASR)</option>
+            <option value="generic">Generic Linux (iptables / nft)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>SSH Port</label>
+          <input type="number" id="input-router-port" class="form-control" value="22" />
+        </div>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <div class="form-group">
+          <label>SSH Username</label>
+          <input type="text" id="input-router-user" class="form-control" value="natlog" />
+        </div>
+        <div class="form-group">
+          <label>SSH Password</label>
+          <input type="password" id="input-router-pass" class="form-control" placeholder="Password" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Address-List / ACL Target</label>
+        <input type="text" id="input-router-list" class="form-control" value="scanner" />
+      </div>
+      <div class="form-group" style="margin-top: 10px; margin-bottom: 12px;">
+        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+          <input type="checkbox" id="input-router-sync" checked style="accent-color: var(--cyan); width: 16px; height: 16px;" />
+          <span style="font-size: 13px; font-weight: 500;">&#128737;&#65039; Add to Threat Shield Sync</span>
+        </label>
+      </div>
+      <div id="router-add-status" style="font-size: 12px; margin-bottom: 12px; display: none;"></div>
+      <button class="btn-action primary" style="width: 100%; justify-content: center; height: 38px; margin-top: 6px;" onclick="submitSaveRouter()">
+        <span id="btn-save-router-text">&#10010; Save Router to Fleet</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Service Journald Logs Modal -->
+  <div id="modal-service-logs" class="modal-overlay" style="display: none; z-index: 99999;">
+    <div class="modal-box" style="width: 860px; max-width: 95vw; max-height: 90vh; display:flex; flex-direction:column;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 id="svc-logs-title" style="margin:0; font-size:16px;">Service Logs</h2>
+        <button class="btn-refresh" onclick="closeServiceLogsModal()" style="padding:2px 8px;">&times;</button>
+      </div>
+      <pre id="svc-logs-pre" style="background:#0d1117; color:#c9d1d9; padding:12px; border-radius:6px; font-size:11.5px; overflow:auto; max-height:65vh; margin:0; white-space:pre-wrap;"></pre>
+    </div>
+  </div>
 
   <!-- AI Keys & Accounts Manager Modal (Encrypted Vault) -->
 

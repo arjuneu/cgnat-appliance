@@ -319,7 +319,7 @@ def is_target_locally_blocked(target: str, cache: Optional[Dict[str, Any]] = Non
             q_entry = q_entries.get(clean_target) or q_entries.get(plain_ip) or q_entries.get(cidr_32)
             if q_entry:
                 q_status = q_entry.get("status", "")
-                if q_status == "permanent" or (q_status == "quarantined_3d" and float(q_entry.get("expires_at") or 0) > time.time()):
+                if q_status == "permanent" or (q_status in ("quarantined_3d", "quarantined_7d") and float(q_entry.get("expires_at") or 0) > time.time()):
                     return True
     except Exception:
         pass

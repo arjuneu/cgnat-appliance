@@ -791,13 +791,29 @@ class MetricsCollector:
             return []
 
     def get_active_routers(self):
+        now_ts = time.time()
+        cached = getattr(self, "_active_routers_cache", None)
+        if cached and (now_ts - cached[0]) < 60:
+            return cached[1]
         try:
-            q = "SELECT DISTINCT router_ip FROM nat_logs.translations WHERE toStartOfHour(timestamp) >= toStartOfHour(now() - INTERVAL 24 HOUR) AND timestamp >= now() - INTERVAL 24 HOUR ORDER BY router_ip"
-            res = self._query(q)
-            routers = [str(r[0]) for r in res.result_rows if r[0]]
-            return routers if routers else []
+            tz = getattr(config, "SERVER_TIMEZONE", "Asia/Kathmandu")
+            routers_set = set()
+            q_v4 = f"SELECT DISTINCT router_ip FROM nat_logs.minute_rollups WHERE minute >= now('{tz}') - INTERVAL 24 HOUR"
+            for r in self._query(q_v4).result_rows:
+                if r[0]:
+                    routers_set.add(str(r[0]))
+            try:
+                q_v6 = "SELECT DISTINCT router_ip FROM nat_logs.connections_v6 WHERE timestamp >= now() - INTERVAL 15 MINUTE"
+                for r in self._query(q_v6).result_rows:
+                    if r[0]:
+                        routers_set.add(str(r[0]))
+            except Exception:
+                pass
+            routers = sorted(routers_set)
+            self._active_routers_cache = (now_ts, routers)
+            return routers
         except Exception:
-            return []
+            return cached[1] if cached else []
 
     def _add_ip_or_subnet_filter(self, conditions, params, field_name, ip_value):
         if not ip_value:

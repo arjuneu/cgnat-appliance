@@ -4,6 +4,7 @@ import json
 import os
 import socket
 import struct
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -245,8 +246,17 @@ def _filters(src_ip, dst_ip, router_ip, src_port, dst_port, protocol, from_ts, t
     return (f"WHERE {' AND '.join(clauses)}" if clauses else ""), params
 
 
+_summary_cache_lock = threading.Lock()
+_summary_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
+
+
 @router.get("/summary")
 def ipv6_summary(user_payload: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+    now_ts = time.time()
+    with _summary_cache_lock:
+        if _summary_cache["data"] is not None and (now_ts - _summary_cache["ts"]) < 15.0:
+            return _summary_cache["data"]
+
     parts = _ch(
         """
         SELECT table, coalesce(sum(rows), 0) AS r, coalesce(sum(bytes_on_disk), 0) AS b
@@ -274,51 +284,35 @@ def ipv6_summary(user_payload: Dict[str, Any] = Depends(get_current_user)) -> Di
         """
     )["data"][0]
 
-    r4 = _ch(
+    r4_60s = _ch(
+        """
+        SELECT count() AS cnt_60s
+        FROM nat_logs.translations
+        WHERE timestamp >= now() - INTERVAL 60 SECOND
+        """
+    )["data"][0]
+
+    r4_1h = _ch(
         """
         SELECT
-            countIf(timestamp >= now() - INTERVAL 60 SECOND) AS cnt_60s,
             uniq(router_ip) AS routers_1h,
-            uniq(src_ip) AS subs_1h
-        FROM nat_logs.translations
-        WHERE timestamp >= now() - INTERVAL 1 HOUR
+            uniqMerge(src_ip_state) AS subs_1h
+        FROM nat_logs.minute_rollups
+        WHERE minute >= now('Asia/Kathmandu') - INTERVAL 60 MINUTE
         """
     )["data"][0]
 
     v6_eps = round(int(r6["cnt_60s"]) / 60.0, 1)
-    v4_eps = round(int(r4["cnt_60s"]) / 60.0, 1)
+    v4_eps = round(int(r4_60s["cnt_60s"]) / 60.0, 1)
 
-    p4 = _ch(
-        """
-        SELECT protocol, count() AS cnt
-        FROM nat_logs.translations
-        WHERE timestamp >= now() - INTERVAL 5 MINUTE
-        GROUP BY protocol
-        """
-    )["data"]
-    p6 = _ch(
-        """
-        SELECT protocol, count() AS cnt
-        FROM nat_logs.connections_v6
-        WHERE timestamp >= now() - INTERVAL 5 MINUTE
-        GROUP BY protocol
-        """
-    )["data"]
-
-    v4_tcp = sum(int(x["cnt"]) for x in p4 if x["protocol"] == "TCP")
-    v4_udp = sum(int(x["cnt"]) for x in p4 if x["protocol"] == "UDP")
-    v6_tcp = sum(int(x["cnt"]) for x in p6 if x["protocol"] == "TCP")
-    v6_udp = sum(int(x["cnt"]) for x in p6 if x["protocol"] == "UDP")
-    tot_all = max(1, v4_tcp + v4_udp + v6_tcp + v6_udp)
-
-    return {
+    result = {
         "ipv4": {
             "total_rows": v4_rows,
             "bytes_on_disk": v4_bytes,
             "bytes_per_row": round(v4_bytes / v4_rows, 2) if v4_rows else 0.0,
             "eps_60s": v4_eps,
-            "active_subs_1h": int(r4["subs_1h"]),
-            "active_routers_1h": int(r4["routers_1h"]),
+            "active_subs_1h": int(r4_1h["subs_1h"]),
+            "active_routers_1h": int(r4_1h["routers_1h"]),
         },
         "ipv6": {
             "total_rows": v6_rows,
@@ -332,17 +326,15 @@ def ipv6_summary(user_payload: Dict[str, Any] = Depends(get_current_user)) -> Di
         "combined": {
             "total_rows": v4_rows + v6_rows,
             "eps_60s": round(v4_eps + v6_eps, 1),
-            "active_routers_1h": int(r4["routers_1h"]) + int(r6["routers_1h"]),
-        },
-        "protocols": {
-            "tcp_v4_pct": round((v4_tcp / tot_all) * 100, 1),
-            "tcp_v6_pct": round((v6_tcp / tot_all) * 100, 1),
-            "tcp_total_pct": round(((v4_tcp + v6_tcp) / tot_all) * 100, 1),
-            "udp_v4_pct": round((v4_udp / tot_all) * 100, 1),
-            "udp_v6_pct": round((v6_udp / tot_all) * 100, 1),
-            "udp_total_pct": round(((v4_udp + v6_udp) / tot_all) * 100, 1),
+            "active_routers_1h": int(r4_1h["routers_1h"]) + int(r6["routers_1h"]),
         },
     }
+
+    with _summary_cache_lock:
+        _summary_cache["ts"] = time.time()
+        _summary_cache["data"] = result
+
+    return result
 
 
 @router.get("/logs")

@@ -5300,11 +5300,11 @@ let authToken = localStorage.getItem("nat_ai_token");
     window.activeSystemSubTab = "users";
 
     function switchSystemSubTab(subTab) {
-      if (currentUserRole !== "admin" && (subTab === "users" || subTab === "aikeys" || subTab === "radius")) {
+      if (currentUserRole !== "admin" && (subTab === "users" || subTab === "aikeys" || subTab === "radius" || subTab === "services")) {
         subTab = "routers";
       }
       window.activeSystemSubTab = subTab;
-      const subTabs = ["users", "aikeys", "routers", "radius", "discord"];
+      const subTabs = ["users", "aikeys", "routers", "radius", "discord", "services"];
       
       subTabs.forEach(t => {
         const sec = document.getElementById(`sec-sys-${t}`);
@@ -5324,6 +5324,7 @@ let authToken = localStorage.getItem("nat_ai_token");
       });
 
       if (subTab === "users" && currentUserRole === "admin") loadUsersList();
+      else if (subTab === "services" && currentUserRole === "admin") loadServicesDashboard();
       else if (subTab === "aikeys" && currentUserRole === "admin") loadAIKeys();
       else if (subTab === "routers") loadRoutersFleet();
       else if (subTab === "radius" && currentUserRole === "admin") loadRadiusSettings();
@@ -5488,6 +5489,8 @@ let authToken = localStorage.getItem("nat_ai_token");
       if (title) title.innerText = `✏️ Edit Router (${ip})`;
       const btnText = document.getElementById("btn-save-router-text");
       if (btnText) btnText.innerText = "💾 Update Router in Fleet";
+      const m = document.getElementById("modal-add-router");
+      if (m) m.style.display = "flex";
     }
 
     async function deleteRouterEntry(routerIp) {
@@ -6041,8 +6044,21 @@ let authToken = localStorage.getItem("nat_ai_token");
     }
     window.__v6LoadSubs = loadV6Subs;
 
+    function resetForensicTargetFilters() {
+      ["filter-src-ip", "filter-src-port", "filter-nat-ip", "filter-nat-port", "filter-dst-ip", "filter-dst-port"].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+      });
+      const rtr = document.getElementById("filter-router");
+      if (rtr) rtr.value = "ALL";
+      const proto = document.getElementById("filter-protocol");
+      if (proto) proto.value = "ALL";
+    }
+
     window.__v6InspectDst = function (dst) {
       if (typeof window.switchView === "function") window.switchView("export");
+      if (typeof applyExportPreset === "function") applyExportPreset("15m");
+      resetForensicTargetFilters();
       const el = document.getElementById("filter-dst-ip");
       if (el) { el.value = dst; el.dispatchEvent(new Event("input")); }
       if (typeof window.previewLogs === "function") window.previewLogs(false);
@@ -6079,6 +6095,8 @@ let authToken = localStorage.getItem("nat_ai_token");
 
     window.__v6InspectPrefix = function (prefix) {
       if (typeof window.switchView === "function") window.switchView("export");
+      if (typeof applyExportPreset === "function") applyExportPreset("15m");
+      resetForensicTargetFilters();
       const src = document.getElementById("filter-src-ip");
       if (src) {
         src.value = prefix;
@@ -6226,3 +6244,549 @@ let authToken = localStorage.getItem("nat_ai_token");
         });
       });
     });
+
+
+// =========================================================================
+// GRANULAR SERVICES & PIPELINE CONFIGURATION (ADMIN ONLY)
+// =========================================================================
+function openServicesConfig() {
+  switchView("system");
+  switchSystemSubTab("services");
+}
+
+function _svcAuthHeaders(jsonContent = false) {
+  const token = authToken || localStorage.getItem("nat_ai_token");
+  const h = { "Authorization": `Bearer ${token}` };
+  if (jsonContent) h["Content-Type"] = "application/json";
+  return h;
+}
+
+function _fmtBytesShort(b) {
+  const n = Number(b || 0);
+  if (n >= 1024 ** 3) return (n / (1024 ** 3)).toFixed(2) + " GB";
+  if (n >= 1024 ** 2) return (n / (1024 ** 2)).toFixed(1) + " MB";
+  if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+  return n + " B";
+}
+
+function _showSvcMsg(elId, text, isErr = false) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  el.style.display = "block";
+  el.style.color = isErr ? "var(--red, #ef4444)" : "var(--green, #22c55e)";
+  el.textContent = text;
+}
+
+window.selectedServiceUnit = window.selectedServiceUnit || null;
+
+function selectServicePanel(unit) {
+  window.selectedServiceUnit = unit;
+  const ph = document.getElementById("svc-settings-placeholder");
+  if (ph) ph.style.display = unit ? "none" : "block";
+  document.querySelectorAll(".svc-detail-panel").forEach(el => { el.style.display = "none"; });
+  document.querySelectorAll("#tbody-services-units tr").forEach(tr => {
+    tr.style.background = (tr.dataset.unit === unit) ? "rgba(6, 182, 212, 0.08)" : "";
+  });
+  if (!unit) return;
+  const panel = document.getElementById(`svc-panel-${unit}`);
+  if (panel) panel.style.display = "block";
+  if (unit === "vector") loadVectorConfig();
+  else if (unit === "clickhouse-server") { loadClickhouseConfig(); loadClickhouseQueries(); }
+  else if (unit === "nat-ai-agent") loadApplianceThresholds();
+}
+
+async function loadServicesDashboard() {
+  await loadServiceUnits();
+  if (window.selectedServiceUnit) {
+    selectServicePanel(window.selectedServiceUnit);
+  }
+}
+
+async function loadServiceUnits() {
+  const tbody = document.getElementById("tbody-services-units");
+  if (!tbody) return;
+  try {
+    const res = await fetch("/api/v1/services/status", { headers: _svcAuthHeaders() });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to load units");
+    tbody.innerHTML = (data.units || []).map(u => {
+      const ok = u.active_state === "active";
+      const badge = `<span class="badge-tag ${ok ? "green" : "red"}">${u.active_state} (${u.sub_state})</span>`;
+      const mem = u.memory_mb !== null ? `${u.memory_mb} MB` : "--";
+      const isSel = window.selectedServiceUnit === u.unit;
+      const sinceParts = (u.active_since || "").trim().split(/\s+/);
+      const sinceHtml = sinceParts.length >= 3
+        ? `<div>${sinceParts[0]} ${sinceParts[1]}</div><div style="font-size:10.5px; color:var(--text-dim);">${sinceParts.slice(2).join(" ")}</div>`
+        : (u.active_since || "--");
+      return `<tr data-unit="${u.unit}" onclick="selectServicePanel('${u.unit}')" style="cursor:pointer;${isSel ? " background:rgba(6,182,212,0.08);" : ""}">
+        <td style="white-space:normal; word-break:break-word;"><strong>${u.unit}.service</strong><div style="font-size:10.5px; color:var(--text-dim);">${u.description || ""}</div></td>
+        <td style="white-space:nowrap;">${badge}</td>
+        <td style="text-align:right; font-variant-numeric:tabular-nums;">${u.pid || "--"}</td>
+        <td style="text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap;">${mem}</td>
+        <td style="text-align:center; font-variant-numeric:tabular-nums;">${u.restarts}</td>
+        <td style="font-size:11px; white-space:normal; line-height:1.35;">${sinceHtml}</td>
+        <td style="text-align:right; white-space:nowrap;">
+          <div style="display:flex; justify-content:flex-end; align-items:center; gap:6px; flex-wrap:nowrap;">
+            <button class="btn-refresh" style="font-size:10.5px; padding:3px 8px; width:auto;" onclick="event.stopPropagation(); viewServiceLogs('${u.unit}')">Logs</button>
+            <button class="btn-refresh" style="font-size:10.5px; padding:3px 8px; width:auto;" onclick="event.stopPropagation(); controlServiceUnit('${u.unit}','reload')">Reload</button>
+            <button class="btn-refresh" style="font-size:10.5px; padding:3px 8px; width:auto; border-color:var(--gold,#f59e0b);" onclick="event.stopPropagation(); controlServiceUnit('${u.unit}','restart')">Restart</button>
+          </div>
+        </td>
+      </tr>`;
+    }).join("");
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="7" style="color:#ef4444; text-align:center;">${e.message}</td></tr>`;
+  }
+}
+
+async function controlServiceUnit(unit, action) {
+  if (!confirm(`Execute 'systemctl ${action} ${unit}.service'?`)) return;
+  try {
+    const res = await fetch(`/api/v1/services/${unit}/action`, {
+      method: "POST",
+      headers: _svcAuthHeaders(true),
+      body: JSON.stringify({ action }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Action failed");
+    alert(data.message || "Done");
+    setTimeout(loadServiceUnits, 1500);
+  } catch (e) {
+    alert("Error: " + e.message);
+  }
+}
+
+async function viewServiceLogs(unit) {
+  const modal = document.getElementById("modal-service-logs");
+  const title = document.getElementById("svc-logs-title");
+  const pre = document.getElementById("svc-logs-pre");
+  if (!modal || !pre) return;
+  title.textContent = `Journald Logs: ${unit}.service (last 120 lines)`;
+  pre.textContent = "Loading logs...";
+  modal.style.display = "flex";
+  try {
+    const res = await fetch(`/api/v1/services/${unit}/logs?lines=120`, { headers: _svcAuthHeaders() });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to load logs");
+    pre.textContent = data.logs || "(empty)";
+    pre.scrollTop = pre.scrollHeight;
+  } catch (e) {
+    pre.textContent = "Error: " + e.message;
+  }
+}
+
+function closeServiceLogsModal() {
+  const modal = document.getElementById("modal-service-logs");
+  if (modal) modal.style.display = "none";
+}
+
+async function loadVectorConfig() {
+  try {
+    const [res, bRes] = await Promise.all([
+      fetch("/api/v1/services/vector/config", { headers: _svcAuthHeaders() }),
+      fetch("/api/v1/services/vector/backups", { headers: _svcAuthHeaders() }),
+    ]);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed");
+    const v = data.vector;
+    const s4 = v.sinks.clickhouse_v4_out || {};
+    const s6 = v.sinks.clickhouse_v6_out || {};
+    const src = v.sources || {};
+    document.getElementById("vec-v4-batch-events").value = s4.batch_max_events || 50000;
+    document.getElementById("vec-v4-batch-timeout").value = s4.batch_timeout_secs || 2;
+    document.getElementById("vec-v4-buf-type").value = s4.buffer_type || "disk";
+    document.getElementById("vec-v4-buf-mb").value = s4.buffer_max_size_mb || 5120;
+    document.getElementById("vec-v6-batch-events").value = s6.batch_max_events || 50000;
+    document.getElementById("vec-v6-batch-timeout").value = s6.batch_timeout_secs || 2;
+    document.getElementById("vec-v6-buf-type").value = s6.buffer_type || "disk";
+    document.getElementById("vec-v6-buf-mb").value = s6.buffer_max_size_mb || 5120;
+    document.getElementById("vec-compression").value = s4.compression || "none";
+    document.getElementById("vec-concurrency").value = s4.request_concurrency || 1;
+    document.getElementById("vec-v4-src-path").value = src.v4_include || "";
+    document.getElementById("vec-v4-read-from").value = src.v4_read_from || "end";
+    document.getElementById("vec-v6-src-path").value = src.v6_include || "";
+    document.getElementById("vec-v6-read-from").value = src.v6_read_from || "end";
+    document.getElementById("vec-v4-cidrs").value = (v.filters.v4_private_cidrs || []).join(", ");
+    document.getElementById("vec-v6-cidrs").value = (v.filters.v6_noise_cidrs || []).join(", ");
+    const badge = document.getElementById("vec-api-badge");
+    if (badge) {
+      const ok = !!v.api_health;
+      badge.textContent = ok ? "Vector API (gRPC): ONLINE" : "Vector API (gRPC): OFFLINE";
+      badge.className = `badge-tag ${ok ? "green" : "red"}`;
+    }
+    const sel = document.getElementById("vec-backup-select");
+    if (sel && bRes.ok) {
+      const bData = await bRes.json();
+      const baks = bData.backups || [];
+      sel.innerHTML = baks.length
+        ? baks.map(b => `<option value="${b.name}">${b.name} (${b.mtime})</option>`).join("")
+        : '<option value="">No backups available</option>';
+    }
+  } catch (e) {
+    _showSvcMsg("vec-status-msg", e.message, true);
+  }
+}
+
+async function saveVectorConfig(dryRun) {
+  const comp = document.getElementById("vec-compression").value;
+  const conc = Number(document.getElementById("vec-concurrency").value || 1);
+  const payload = {
+    dry_run: dryRun,
+    sources: {
+      v4_include: document.getElementById("vec-v4-src-path").value.trim(),
+      v4_read_from: document.getElementById("vec-v4-read-from").value,
+      v6_include: document.getElementById("vec-v6-src-path").value.trim(),
+      v6_read_from: document.getElementById("vec-v6-read-from").value,
+    },
+    sinks: {
+      clickhouse_v4_out: {
+        batch_max_events: Number(document.getElementById("vec-v4-batch-events").value),
+        batch_timeout_secs: Number(document.getElementById("vec-v4-batch-timeout").value),
+        buffer_type: document.getElementById("vec-v4-buf-type").value,
+        buffer_max_size_mb: Number(document.getElementById("vec-v4-buf-mb").value),
+        compression: comp,
+        request_concurrency: conc,
+      },
+      clickhouse_v6_out: {
+        batch_max_events: Number(document.getElementById("vec-v6-batch-events").value),
+        batch_timeout_secs: Number(document.getElementById("vec-v6-batch-timeout").value),
+        buffer_type: document.getElementById("vec-v6-buf-type").value,
+        buffer_max_size_mb: Number(document.getElementById("vec-v6-buf-mb").value),
+        compression: comp,
+        request_concurrency: conc,
+      },
+    },
+    filters: {
+      v4_private_cidrs: document.getElementById("vec-v4-cidrs").value.split(",").map(s => s.trim()).filter(Boolean),
+      v6_noise_cidrs: document.getElementById("vec-v6-cidrs").value.split(",").map(s => s.trim()).filter(Boolean),
+    },
+  };
+  try {
+    const res = await fetch("/api/v1/services/vector/config", {
+      method: "POST",
+      headers: _svcAuthHeaders(true),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Vector update failed");
+    _showSvcMsg("vec-status-msg", dryRun ? "Validation passed! Config is valid." : (data.message || "Applied & reloaded."), false);
+    if (!dryRun) {
+      loadVectorConfig();
+      loadServiceUnits();
+    }
+  } catch (e) {
+    _showSvcMsg("vec-status-msg", e.message, true);
+  }
+}
+
+async function rollbackVectorConfig() {
+  const sel = document.getElementById("vec-backup-select");
+  const bak = sel ? sel.value : "";
+  if (!bak) { alert("No backup selected."); return; }
+  if (!confirm(`Roll back /etc/vector/vector.yaml to ${bak} and reload Vector?`)) return;
+  try {
+    const res = await fetch("/api/v1/services/vector/rollback", {
+      method: "POST",
+      headers: _svcAuthHeaders(true),
+      body: JSON.stringify({ backup_name: bak }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Rollback failed");
+    _showSvcMsg("vec-status-msg", data.message, false);
+    loadVectorConfig();
+    loadServiceUnits();
+  } catch (e) {
+    _showSvcMsg("vec-status-msg", e.message, true);
+  }
+}
+
+async function loadClickhouseConfig() {
+  try {
+    const res = await fetch("/api/v1/services/clickhouse/config", { headers: _svcAuthHeaders() });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed");
+    const ch = data.clickhouse;
+    document.getElementById("ch-max-mem-gb").value = ch.profile.max_memory_usage_gb;
+    document.getElementById("ch-max-exec-sec").value = ch.profile.max_execution_time;
+    document.getElementById("ch-max-threads").value = ch.profile.max_threads;
+    document.getElementById("ch-max-concurrent").value = ch.profile.max_concurrent_queries || 100;
+    document.getElementById("ch-bg-pool").value = ch.profile.background_pool_size || 16;
+    const tbody = document.getElementById("tbody-ch-tables");
+    tbody.innerHTML = (ch.tables || []).map(t => `<tr>
+      <td><strong>${t.table}</strong></td>
+      <td>${Number(t.total_rows || 0).toLocaleString()}</td>
+      <td>${_fmtBytesShort(t.compressed_bytes)}</td>
+      <td>${t.active_parts} (${t.partitions}p)</td>
+      <td style="font-size:10.5px;">${t.ttl || "None"}</td>
+      <td style="text-align:right; white-space:nowrap;">
+        <button class="btn-refresh" style="font-size:10.5px; padding:2px 6px;" onclick="viewClickhousePartitions('${t.table}')">Partitions</button>
+        <button class="btn-refresh" style="font-size:10.5px; padding:2px 6px;" onclick="optimizeClickhouseTable('${t.table}')">Optimize</button>
+      </td>
+    </tr>`).join("") || '<tr><td colspan="6" style="text-align:center;">No active tables</td></tr>';
+  } catch (e) {
+    _showSvcMsg("ch-status-msg", e.message, true);
+  }
+}
+
+async function viewClickhousePartitions(table) {
+  const box = document.getElementById("ch-partitions-box");
+  const title = document.getElementById("ch-partitions-title");
+  const tbody = document.getElementById("tbody-ch-partitions");
+  if (!box || !tbody) return;
+  title.textContent = `Partitions: ${table}`;
+  tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">Loading...</td></tr>';
+  box.style.display = "block";
+  try {
+    const res = await fetch(`/api/v1/services/clickhouse/partitions?table=${encodeURIComponent(table)}`, { headers: _svcAuthHeaders() });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed");
+    const rows = data.partitions || [];
+    tbody.innerHTML = rows.length ? rows.map(p => `<tr>
+      <td><strong>${p.partition}</strong></td>
+      <td>${Number(p.rows || 0).toLocaleString()}</td>
+      <td>${_fmtBytesShort(p.compressed_bytes)}</td>
+      <td>${p.parts}</td>
+      <td style="text-align:right;"><button class="btn-refresh" style="font-size:10.5px; color:#ef4444;" onclick="dropClickhousePartition('${table}','${p.partition}')">Drop</button></td>
+    </tr>`).join("") : '<tr><td colspan="5" style="text-align:center;">No partitions found</td></tr>';
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="5" style="color:#ef4444;">${e.message}</td></tr>`;
+  }
+}
+
+async function dropClickhousePartition(table, partition) {
+  if (!confirm(`PERMANENTLY DROP partition '${partition}' from '${table}'? This cannot be undone.`)) return;
+  try {
+    const res = await fetch("/api/v1/services/clickhouse/partitions/drop", {
+      method: "POST",
+      headers: _svcAuthHeaders(true),
+      body: JSON.stringify({ table, partition }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Drop failed");
+    _showSvcMsg("ch-status-msg", data.message, false);
+    viewClickhousePartitions(table);
+    loadClickhouseConfig();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function optimizeClickhouseTable(table) {
+  if (!confirm(`Run OPTIMIZE TABLE on '${table}'?`)) return;
+  try {
+    const res = await fetch("/api/v1/services/clickhouse/optimize", {
+      method: "POST",
+      headers: _svcAuthHeaders(true),
+      body: JSON.stringify({ table }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Optimize failed");
+    _showSvcMsg("ch-status-msg", data.message, false);
+    loadClickhouseConfig();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function saveClickhouseConfig() {
+  const payload = {
+    max_memory_usage_gb: Number(document.getElementById("ch-max-mem-gb").value),
+    max_execution_time: Number(document.getElementById("ch-max-exec-sec").value),
+    max_threads: Number(document.getElementById("ch-max-threads").value),
+    max_concurrent_queries: Number(document.getElementById("ch-max-concurrent").value),
+    background_pool_size: Number(document.getElementById("ch-bg-pool").value),
+  };
+  const v4Ttl = document.getElementById("ch-ttl-v4").value;
+  const v6Ttl = document.getElementById("ch-ttl-v6").value;
+  if (v4Ttl) payload.ttl_v4_days = Number(v4Ttl);
+  if (v6Ttl) payload.ttl_v6_days = Number(v6Ttl);
+  try {
+    const res = await fetch("/api/v1/services/clickhouse/config", {
+      method: "POST",
+      headers: _svcAuthHeaders(true),
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "ClickHouse update failed");
+    _showSvcMsg("ch-status-msg", (data.messages || []).join(" "), false);
+    loadClickhouseConfig();
+  } catch (e) {
+    _showSvcMsg("ch-status-msg", e.message, true);
+  }
+}
+
+async function rollbackClickhouseConfig() {
+  if (!confirm("Roll back ClickHouse limits to the previous backup and reload?")) return;
+  try {
+    const res = await fetch("/api/v1/services/clickhouse/rollback", {
+      method: "POST",
+      headers: _svcAuthHeaders(true),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Rollback failed");
+    _showSvcMsg("ch-status-msg", data.message, false);
+    loadClickhouseConfig();
+  } catch (e) {
+    _showSvcMsg("ch-status-msg", e.message, true);
+  }
+}
+
+async function loadClickhouseQueries() {
+  const tbody = document.getElementById("tbody-ch-queries");
+  if (!tbody) return;
+  try {
+    const res = await fetch("/api/v1/services/clickhouse/queries", { headers: _svcAuthHeaders() });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed");
+    const rows = data.queries || [];
+    tbody.innerHTML = rows.length ? rows.map(q => `<tr>
+      <td style="font-family:monospace; font-size:10.5px;">${q.query_id}</td>
+      <td>${q.user}</td>
+      <td>${Number(q.elapsed || 0).toFixed(2)}s</td>
+      <td>${Number(q.read_rows || 0).toLocaleString()}</td>
+      <td style="font-family:monospace; font-size:10.5px; max-width:340px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${q.query_preview || ""}</td>
+      <td style="text-align:right;"><button class="btn-refresh" style="font-size:10.5px; color:#ef4444;" onclick="killClickhouseQuery('${q.query_id}')">Kill</button></td>
+    </tr>`).join("") : '<tr><td colspan="6" style="text-align:center; color:var(--text-dim);">No active queries running</td></tr>';
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" style="color:#ef4444;">${e.message}</td></tr>`;
+  }
+}
+
+async function killClickhouseQuery(queryId) {
+  if (!confirm(`Kill ClickHouse query ${queryId}?`)) return;
+  try {
+    const res = await fetch("/api/v1/services/clickhouse/kill-query", {
+      method: "POST",
+      headers: _svcAuthHeaders(true),
+      body: JSON.stringify({ query_id: queryId }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed");
+    loadClickhouseQueries();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function loadNfacctdConfig() {}
+async function saveNfacctdConfig() {}
+
+async function loadApplianceThresholds() {
+  try {
+    const res = await fetch("/api/v1/vault/config", { headers: _svcAuthHeaders() });
+    const data = await res.json();
+    if (!res.ok) return;
+    const c = data.config || {};
+    document.getElementById("cfg-isp-name").value = c.ISP_NAME || "Enterprise ISP";
+    document.getElementById("cfg-public-pools").value = c.ISP_PUBLIC_POOLS || "";
+    document.getElementById("cfg-cgnat-pools").value = c.CGNAT_POOLS || "";
+    document.getElementById("cfg-scan-interval").value = c.SCAN_INTERVAL_SECONDS || "300";
+    document.getElementById("cfg-port-exhaust").value = c.PORT_EXHAUSTION_THRESHOLD || "45000";
+    document.getElementById("cfg-priv-flow").value = c.PRIVATE_IP_FLOW_THRESHOLD || "2500";
+    document.getElementById("cfg-priv-target").value = c.PRIVATE_IP_TARGET_THRESHOLD || "400";
+    document.getElementById("cfg-timezone").value = c.SERVER_TIMEZONE || "Asia/Kathmandu";
+    document.getElementById("cfg-ai-fallback").value = String(c.AI_OFFLINE_FALLBACK_ENABLED || "false").toLowerCase();
+    document.getElementById("cfg-ch-host").value = c.CLICKHOUSE_HOST || "127.0.0.1";
+    document.getElementById("cfg-ch-port").value = c.CLICKHOUSE_PORT || "8123";
+    document.getElementById("cfg-ch-db").value = c.CLICKHOUSE_DB || "nat_logs";
+    document.getElementById("cfg-ch-user").value = c.CLICKHOUSE_USER || "default";
+    document.getElementById("cfg-ch-pass").value = "";
+    document.getElementById("cfg-api-host").value = c.API_HOST || "0.0.0.0";
+    document.getElementById("cfg-api-port").value = c.API_PORT || "8088";
+  } catch (e) {}
+}
+
+async function saveApplianceThresholds() {
+  const settings = {
+    ISP_NAME: document.getElementById("cfg-isp-name").value.trim(),
+    ISP_PUBLIC_POOLS: document.getElementById("cfg-public-pools").value.trim(),
+    CGNAT_POOLS: document.getElementById("cfg-cgnat-pools").value.trim(),
+    SCAN_INTERVAL_SECONDS: document.getElementById("cfg-scan-interval").value,
+    PORT_EXHAUSTION_THRESHOLD: document.getElementById("cfg-port-exhaust").value,
+    PRIVATE_IP_FLOW_THRESHOLD: document.getElementById("cfg-priv-flow").value,
+    PRIVATE_IP_TARGET_THRESHOLD: document.getElementById("cfg-priv-target").value,
+    SERVER_TIMEZONE: document.getElementById("cfg-timezone").value.trim(),
+    AI_OFFLINE_FALLBACK_ENABLED: document.getElementById("cfg-ai-fallback").value,
+    CLICKHOUSE_HOST: document.getElementById("cfg-ch-host").value.trim(),
+    CLICKHOUSE_PORT: document.getElementById("cfg-ch-port").value,
+    CLICKHOUSE_DB: document.getElementById("cfg-ch-db").value.trim(),
+    CLICKHOUSE_USER: document.getElementById("cfg-ch-user").value.trim(),
+    API_HOST: document.getElementById("cfg-api-host").value.trim(),
+    API_PORT: document.getElementById("cfg-api-port").value,
+  };
+  const chPass = document.getElementById("cfg-ch-pass").value;
+  if (chPass) settings.CLICKHOUSE_PASSWORD = chPass;
+  try {
+    await fetch("/api/v1/services/vault/snapshot", { method: "POST", headers: _svcAuthHeaders() });
+    const res = await fetch("/api/v1/vault/bulk-update", {
+      method: "POST",
+      headers: _svcAuthHeaders(true),
+      body: JSON.stringify({ settings }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed");
+    _showSvcMsg("cfg-status-msg", data.message || "Saved to vault (snapshot created for rollback).", false);
+  } catch (e) {
+    _showSvcMsg("cfg-status-msg", e.message, true);
+  }
+}
+
+async function rollbackVaultSettings() {
+  if (!confirm("Roll back appliance vault settings to the previous snapshot?")) return;
+  try {
+    const res = await fetch("/api/v1/services/vault/rollback", {
+      method: "POST",
+      headers: _svcAuthHeaders(true),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Rollback failed");
+    _showSvcMsg("cfg-status-msg", data.message, false);
+    loadApplianceThresholds();
+  } catch (e) {
+    _showSvcMsg("cfg-status-msg", e.message, true);
+  }
+}
+
+function openAddUserModal() {
+  const st = document.getElementById("create-user-status");
+  if (st) st.style.display = "none";
+  const m = document.getElementById("modal-add-user");
+  if (m) m.style.display = "flex";
+}
+function closeAddUserModal() {
+  const m = document.getElementById("modal-add-user");
+  if (m) m.style.display = "none";
+}
+
+function openAddAIKeyModal() {
+  const st = document.getElementById("add-key-status");
+  if (st) st.style.display = "none";
+  const m = document.getElementById("modal-add-aikey");
+  if (m) m.style.display = "flex";
+}
+function closeAddAIKeyModal() {
+  const m = document.getElementById("modal-add-aikey");
+  if (m) m.style.display = "none";
+}
+
+function openAddRouterModal() {
+  const title = document.getElementById("router-form-title");
+  if (title) title.innerText = "\u2795 Add Router to Fleet";
+  const btnText = document.getElementById("btn-save-router-text");
+  if (btnText) btnText.innerText = "\u2795 Save Router to Fleet";
+  if (document.getElementById("input-router-name")) document.getElementById("input-router-name").value = "";
+  if (document.getElementById("input-router-ip")) document.getElementById("input-router-ip").value = "";
+  if (document.getElementById("input-router-port")) document.getElementById("input-router-port").value = "22";
+  if (document.getElementById("input-router-user")) document.getElementById("input-router-user").value = "natlog";
+  if (document.getElementById("input-router-pass")) document.getElementById("input-router-pass").value = "";
+  if (document.getElementById("input-router-list")) document.getElementById("input-router-list").value = "scanner";
+  if (document.getElementById("input-router-sync")) document.getElementById("input-router-sync").checked = true;
+  const st = document.getElementById("router-add-status");
+  if (st) st.style.display = "none";
+  const m = document.getElementById("modal-add-router");
+  if (m) m.style.display = "flex";
+}
+function closeAddRouterModal() {
+  const m = document.getElementById("modal-add-router");
+  if (m) m.style.display = "none";
+}
